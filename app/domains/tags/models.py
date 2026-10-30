@@ -101,6 +101,11 @@ class Tag(Base):
     normalized_name = Column(String(100), nullable=False)
     display_order = Column(Integer, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
+    # Keys from lists the frontend owns: a Lucide icon name ("shopping-cart")
+    # and palette colors ("amber") for the chip background and the icon lines.
+    icon = Column(String(50), nullable=True)
+    bg_color = Column(String(50), nullable=True)
+    icon_color = Column(String(50), nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(
         DateTime,

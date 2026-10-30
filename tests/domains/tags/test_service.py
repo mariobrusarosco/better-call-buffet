@@ -3,10 +3,16 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError as PydanticValidationError
 
 from app.core.error_handlers import ValidationError
-from app.domains.tags.constants import MAX_TAGS_PER_ENTITY, TagSort
+from app.domains.tags.constants import (
+    APPEARANCE_KEY_MAX_LENGTH,
+    MAX_TAGS_PER_ENTITY,
+    TagSort,
+)
 from app.domains.tags.models import Tag
+from app.domains.tags.schemas import TagCreate, TagUpdate
 from app.domains.tags.service import TagService
 
 
@@ -90,3 +96,55 @@ def test_usage_count_sums_links_from_every_taggable_entity():
         "installment_plan_tags",
     ):
         assert f"{association}.tag_id = tags.id" in sql
+
+
+def test_create_tag_keeps_the_icon_and_colors():
+    service = build_service()
+    service.repository.get_tag_by_normalized_name.return_value = None
+    service.repository.create_tag.side_effect = lambda tag: tag
+
+    tag = service.create_tag(
+        TagCreate(
+            name="Groceries",
+            icon="shopping-cart",
+            bg_color="amber",
+            icon_color="rose",
+        ),
+        uuid4(),
+    )
+
+    assert (tag.icon, tag.bg_color, tag.icon_color) == (
+        "shopping-cart",
+        "amber",
+        "rose",
+    )
+
+
+def test_update_tag_sets_and_clears_appearance_without_touching_the_rest():
+    service = build_service()
+    tag = SimpleNamespace(
+        id=uuid4(),
+        name="Groceries",
+        display_order=0,
+        icon="car",
+        bg_color="amber",
+        icon_color="rose",
+    )
+    service.repository.get_tag.return_value = tag
+    service.repository.save_tag.side_effect = lambda saved: saved
+
+    service.update_tag(tag.id, TagUpdate(icon="shopping-cart", bg_color=None), uuid4())
+
+    assert (tag.icon, tag.bg_color, tag.icon_color) == ("shopping-cart", None, "rose")
+    assert tag.name == "Groceries"
+
+
+@pytest.mark.parametrize("key", ["Shopping-Cart", "shopping cart", "-amber", ""])
+def test_appearance_keys_must_be_kebab_case(key):
+    with pytest.raises(PydanticValidationError):
+        TagUpdate(icon=key)
+
+
+def test_appearance_keys_have_a_length_cap():
+    with pytest.raises(PydanticValidationError):
+        TagCreate(name="Groceries", bg_color="a" * (APPEARANCE_KEY_MAX_LENGTH + 1))

@@ -9,6 +9,8 @@ from app.domains.tags.models import Tag
 from app.domains.tags.repository import TagRepository
 from app.domains.tags.schemas import TagCreate, TagUpdate
 
+APPEARANCE_FIELDS = ("icon", "bg_color", "icon_color")
+
 
 class TagService:
     def __init__(self, db: Session):
@@ -31,6 +33,9 @@ class TagService:
             name=data.name,
             normalized_name=normalized_name,
             display_order=data.display_order,
+            icon=data.icon,
+            bg_color=data.bg_color,
+            icon_color=data.icon_color,
         )
         return self.repository.create_tag(tag)
 
@@ -76,6 +81,10 @@ class TagService:
 
         if "display_order" in update_data:
             tag.display_order = update_data["display_order"]
+
+        for field in APPEARANCE_FIELDS:
+            if field in update_data:
+                setattr(tag, field, update_data[field])
 
         return self.repository.save_tag(tag)
 
