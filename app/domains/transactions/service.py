@@ -228,25 +228,18 @@ class TransactionService:
         self, data: Dict[str, Any], user_id: UUID
     ) -> None:
         subscription_id = data.get("subscription_id")
-        vendor_id = data.get("vendor_id")
 
         if subscription_id:
+            # Ownership check only: the transaction keeps its own vendor and
+            # tags, the subscription's are never copied onto it.
             try:
-                subscription = self.subscription_service.get_subscription(
-                    subscription_id, user_id
-                )
-                # Auto-assign vendor from subscription if it exists
-                if subscription.vendor_id:
-                    data["vendor_id"] = subscription.vendor_id
-                if not data.get("tags") and subscription.tags:
-                    data["tags"] = list(subscription.tags)
+                self.subscription_service.get_subscription(subscription_id, user_id)
             except NotFoundError:
                 raise ValidationError(
                     message=f"Subscription {subscription_id} not found or not accessible",
                     error_code="SUBSCRIPTION_NOT_FOUND",
                 )
 
-        # Re-check vendor_id in case it was auto-assigned or provided
         vendor_id = data.get("vendor_id")
         if vendor_id:
             try:

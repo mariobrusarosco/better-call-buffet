@@ -222,6 +222,9 @@ class InstallmentService:
     ) -> Installment:
         """
         Links a real transaction to a projected installment.
+
+        The transaction keeps its own vendor and tags; the plan's are never
+        copied onto it.
         """
         # Local import to avoid circular dependency
         from app.domains.transactions.schemas import TransactionUpdate
@@ -241,12 +244,9 @@ class InstallmentService:
             transaction_id, user_id
         )
 
-        # 3. Update Transaction (Link to installment, assign vendor, mark paid)
-        plan = installment.plan
+        # 3. Update Transaction (Link to installment, mark paid)
         update_data = TransactionUpdate(
             installment_id=installment_id,
-            vendor_id=plan.vendor_id,  # Inherit vendor from plan
-            tag_ids=[tag.id for tag in plan.tags],
             is_paid=True,
         )
         transaction_service.update_transaction(transaction_id, user_id, update_data)

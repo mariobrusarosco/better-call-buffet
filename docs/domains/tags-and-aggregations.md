@@ -47,9 +47,10 @@ inherited from every ancestor.
 - At most 20 tags may be assigned.
 - A proposed assignment is validated as one complete set, which makes replacement
   updates deterministic.
-- Subscription and installment-plan tags are templates. They are copied to linked
-  or generated transactions by the relevant workflow; reports always read the
-  tags attached to transactions.
+- Subscription and installment-plan tags describe the subscription or plan only.
+  They are never copied onto transactions: linking a payment leaves the
+  transaction's own tags and vendor untouched. Reports always read the tags
+  attached to transactions.
 
 ### Aggregation trees
 

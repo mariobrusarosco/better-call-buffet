@@ -37,7 +37,7 @@ Enable users to track recurring subscriptions and reconcile them with transactio
 
 ### Phase 4: Reconciliation Logic
 - [ ] Implement `link_payment` (Link Transaction -> Subscription).
-- [ ] Auto-assign `vendor_id` to Transaction when linked to Subscription.
+- ~~Auto-assign `vendor_id` to Transaction when linked to Subscription.~~ Dropped (2026-10-30): the transaction keeps its own vendor and tags.
 
 ## 🧪 Testing Strategy
 - **Vendors**: Ensure user isolation (User A cannot see User B's vendors).

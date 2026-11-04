@@ -250,6 +250,9 @@ class SubscriptionService:
     ) -> Subscription:
         """
         Link a transaction to a subscription, updating the transaction and advancing the due date.
+
+        The transaction keeps its own vendor and tags; the subscription's are
+        never copied onto it.
         """
         # Local import to avoid circular dependency
         from app.domains.transactions.schemas import TransactionUpdate
@@ -262,11 +265,9 @@ class SubscriptionService:
         transaction = transaction_service.get_account_transaction_by_id(
             transaction_id, user_id
         )
-        # 3. Update Transaction (Link to sub, assign vendor, mark as paid)
+        # 3. Update Transaction (Link to sub, mark as paid)
         update_data = TransactionUpdate(
             subscription_id=subscription_id,
-            vendor_id=subscription.vendor_id,  # Ensure vendor consistency
-            tag_ids=[tag.id for tag in subscription.tags],
             is_paid=True,  # Auto-mark as paid upon linking
         )
         transaction_service.update_transaction(transaction_id, user_id, update_data)
