@@ -15,13 +15,18 @@ Analise a fatura fornecida e extraia as seguintes informações:
 - Para cada opção: número de parcelas e valor total
 
 **Transações:**
+- Extraia o saldo da fatura anterior em opening_balance (zero se explicitamente ausente).
+- Coloque pagamentos de faturas anteriores em payments, como créditos. Nunca como compras.
+- Liste compras, encargos e reembolsos atuais em transactions; não inclua os payments novamente.
+- Preserve TODAS as linhas em TODAS as páginas, inclusive linhas idênticas legítimas.
+- Valores negativos na fatura são créditos (income); compras positivas são débitos (expense).
 - Liste todas as transações do extrato
 - Para cada transação extraia:
   * data: "date"
   * descrição completa: "description"
   * tipo de movimentação: "movement_type"
-    ** Créditos/Reembolsos: "income" - valores positivos, depositos, recebimentos, entradas, cashback
-    ** Débitos/Compras: "expense" - valores negativos, saques, pagamentos, saídas, compras
+    ** Créditos/Reembolsos: "income" - valores negativos na fatura, estornos, reembolsos, cashback
+    ** Débitos/Compras: "expense" - valores positivos na fatura, compras, taxas e encargos
   * valor: "amount"
     * Remover o sinal do valor e manter precisão do valor.
   * etiquetas: "tags"
@@ -57,14 +62,19 @@ Analyze the provided invoice and extract the following information:
 - For each option: number of installments and total amount
 
 **Transactions:**
+- Extract the previous invoice balance in opening_balance (zero when explicitly absent).
+- Put previous-invoice payments in payments as credits, never as purchases.
+- Put current purchases, fees and refunds in transactions; do not repeat payments there.
+- Preserve every row from every page, including legitimate identical rows.
+- Negative statement amounts are credits (income); positive purchases are expenses.
 - List all transactions in the statement
 - For each transaction extract:
   * date
   * complete description
   * amount (without sign, preserve precision)
   * movement_type
-    ** Credits/Refunds: "income" - positive values, deposits, receipts, cashback
-    ** Debits/Purchases: "expense" - negative values, withdrawals, payments, purchases
+    ** Credits/Refunds: "income" - negative statement amounts, refunds, cashback
+    ** Debits/Purchases: "expense" - positive statement amounts, purchases, fees
   * tags
     ** List only explicit atomic facts; use an empty list if none are explicit
 

@@ -38,7 +38,7 @@ class OllamaProvider(BaseAIProvider):
         """Parse financial documents using Ollama"""
         try:
             # Truncate text to fit context
-            text = request.text[: request.max_text_length]
+            text = request.text if request.document_type == "invoice" else request.text[: request.max_text_length]
 
             # Get appropriate prompt from domain-specific modules
             if request.document_type == "invoice":

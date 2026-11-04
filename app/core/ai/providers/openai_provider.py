@@ -136,7 +136,7 @@ class OpenAIProvider(BaseAIProvider):
             from ..models.responses import CreditCardInvoiceData, FinancialData
             
             # Truncate text to fit context
-            text = request.text[:request.max_text_length]
+            text = request.text
             
             # Get credit card invoice specific prompt
             system_prompt = get_credit_card_invoice_prompt(language=request.language)
@@ -181,7 +181,8 @@ class OpenAIProvider(BaseAIProvider):
                 installment_options=invoice.installment_options,
                 next_due_info=invoice.next_due_info,
                 # Bank statement fields (empty for credit cards)
-                opening_balance="",
+                opening_balance=invoice.opening_balance,
+                payments=invoice.payments,
                 closing_balance="",
                 # Common fields
                 transactions=invoice.transactions
