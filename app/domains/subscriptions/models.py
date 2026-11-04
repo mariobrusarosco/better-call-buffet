@@ -5,6 +5,7 @@ from datetime import datetime
 from sqlalchemy import (
     DECIMAL,
     Boolean,
+    CheckConstraint,
     Column,
     Date,
     DateTime,
@@ -31,6 +32,10 @@ class Subscription(Base):
     __table_args__ = (
         Index("ix_subscriptions_user_id", "user_id"),
         Index("ix_subscriptions_vendor_id", "vendor_id"),
+        CheckConstraint(
+            "account_id IS NULL OR credit_card_id IS NULL",
+            name="ck_subscriptions_single_payment_source",
+        ),
     )
 
     # Primary Key
@@ -50,6 +55,12 @@ class Subscription(Base):
     # Foreign Keys
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     vendor_id = Column(UUID(as_uuid=True), ForeignKey("vendors.id"), nullable=True)
+    # Where it's charged: an account or a credit card, never both. Both are
+    # empty on subscriptions saved before this existed.
+    account_id = Column(UUID(as_uuid=True), ForeignKey("accounts.id"), nullable=True)
+    credit_card_id = Column(
+        UUID(as_uuid=True), ForeignKey("credit_cards.id"), nullable=True
+    )
 
     # Timestamps
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

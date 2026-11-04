@@ -23,6 +23,9 @@ class SubscriptionBase(BaseModel):
     billing_cycle: BillingCycle
     next_due_date: date
     vendor_id: Optional[UUID] = None
+    # Paid from an account or a credit card, not both
+    account_id: Optional[UUID] = None
+    credit_card_id: Optional[UUID] = None
     tag_ids: List[UUID] = Field(default_factory=list, max_length=MAX_TAGS_PER_ENTITY)
     is_active: bool = True
 
@@ -42,6 +45,9 @@ class SubscriptionUpdate(BaseModel):
     billing_cycle: Optional[BillingCycle] = None
     next_due_date: Optional[date] = None
     vendor_id: Optional[UUID] = None
+    # Sending either one replaces the payment source: the one left out is cleared
+    account_id: Optional[UUID] = None
+    credit_card_id: Optional[UUID] = None
     tag_ids: Optional[List[UUID]] = Field(default=None, max_length=MAX_TAGS_PER_ENTITY)
     is_active: Optional[bool] = None
 

@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from app.core.error_handlers import NotFoundError, ValidationError
 from app.core.logging_config import get_logger
 from app.core.utils.date import add_months
+from app.domains.accounts.repository import AccountRepository
+from app.domains.credit_cards.models import CreditCard
 from app.domains.subscriptions.models import BillingCycle, Subscription
 from app.domains.subscriptions.repository import SubscriptionRepository
 from app.domains.subscriptions.schemas import (
@@ -52,6 +54,9 @@ class SubscriptionService:
         tags = self.tag_service.validate_tag_assignment(
             subscription_data.tag_ids, user_id
         )
+        self._check_payment_source(
+            subscription_data.account_id, subscription_data.credit_card_id, user_id
+        )
 
         subscription = Subscription(
             name=subscription_data.name,
@@ -59,6 +64,8 @@ class SubscriptionService:
             billing_cycle=subscription_data.billing_cycle,
             next_due_date=subscription_data.next_due_date,
             vendor_id=subscription_data.vendor_id,
+            account_id=subscription_data.account_id,
+            credit_card_id=subscription_data.credit_card_id,
             tags=tags,
             is_active=subscription_data.is_active,
             user_id=user_id,
@@ -109,10 +116,52 @@ class SubscriptionService:
             subscription.tags = self.tag_service.validate_tag_assignment(
                 tag_ids, user_id
             )
+        # The payment source is one thing: sending either field replaces both,
+        # so switching to a credit card clears the account
+        if {"account_id", "credit_card_id"} & update_data.keys():
+            account_id = update_data.pop("account_id", None)
+            credit_card_id = update_data.pop("credit_card_id", None)
+            self._check_payment_source(account_id, credit_card_id, user_id)
+            subscription.account_id = account_id
+            subscription.credit_card_id = credit_card_id
         for key, value in update_data.items():
             setattr(subscription, key, value)
 
         return self.repository.update(subscription)
+
+    def _check_payment_source(
+        self,
+        account_id: Optional[UUID],
+        credit_card_id: Optional[UUID],
+        user_id: UUID,
+    ) -> None:
+        """A subscription is paid from one of the user's accounts or credit
+        cards, not both. Neither is fine (older subscriptions have none)."""
+        if account_id and credit_card_id:
+            raise ValidationError(
+                message="A subscription is paid from an account or a credit card, not both.",
+                error_code="SUBSCRIPTION_TWO_PAYMENT_SOURCES",
+            )
+        if account_id and not AccountRepository(self.db).get_by_id_and_user(
+            account_id, user_id
+        ):
+            raise ValidationError(
+                message=f"Account with ID {account_id} not found.",
+                error_code="ACCOUNT_NOT_FOUND",
+            )
+        if credit_card_id and not (
+            self.db.query(CreditCard)
+            .filter(
+                CreditCard.id == credit_card_id,
+                CreditCard.user_id == user_id,
+                CreditCard.is_deleted.is_(False),
+            )
+            .first()
+        ):
+            raise ValidationError(
+                message=f"Credit card with ID {credit_card_id} not found.",
+                error_code="CREDIT_CARD_NOT_FOUND",
+            )
 
     def delete_subscription(self, subscription_id: UUID, user_id: UUID) -> None:
         subscription = self.get_subscription(subscription_id, user_id)
