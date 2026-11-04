@@ -1,8 +1,20 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from typing import Optional
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, Float, ForeignKey, Index, String
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    String,
+)
 from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.connection_and_session import Base
 
@@ -10,6 +22,13 @@ from app.db.connection_and_session import Base
 class Invoice(Base):
     __tablename__ = "invoices"
     __table_args__ = (
+        Index(
+            "uq_invoices_source",
+            "user_id",
+            "credit_card_id",
+            "source_hash",
+            unique=True,
+        ),
         Index("ix_invoices_user_id", "user_id"),  # Index for faster user lookups
         Index("ix_invoices_broker_id", "broker_id"),  # Index for broker filtering
         Index(
@@ -33,6 +52,8 @@ class Invoice(Base):
     period_end = Column(DateTime, nullable=True)
     due_date = Column(DateTime, nullable=True)
     total_amount = Column(Float, nullable=True)
+    competence_month: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    source_hash = Column(String(64), nullable=True)
 
     # Timestamps
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

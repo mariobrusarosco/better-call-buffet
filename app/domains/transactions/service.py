@@ -10,6 +10,7 @@ from app.core.logging_config import get_logger
 from app.domains.accounts.service import AccountService
 from app.domains.credit_cards.schemas import CreditCardFilters
 from app.domains.credit_cards.service import CreditCardService
+from app.domains.invoices.repository import InvoiceRepository
 from app.domains.subscriptions.service import SubscriptionService
 from app.domains.tags.service import TagService
 from app.domains.transactions.constants import MovementType
@@ -87,6 +88,8 @@ class TransactionService:
 
         results = []
         successful_transactions = []
+        invoice_cache: Dict[UUID, Any] = {}
+        source_rows: Dict[tuple, UUID] = {}
 
         for i, transaction_data in enumerate(bulk_request.transactions):
             try:
@@ -97,6 +100,22 @@ class TransactionService:
                 tx_dict = transaction_data.model_dump()
                 tx_dict["user_id"] = user_id
                 tx_dict["id"] = uuid.uuid4()  # Generate ID for bulk insert
+
+                self._prepare_invoice_transaction(tx_dict, user_id, invoice_cache)
+                if tx_dict.get("invoice_id"):
+                    source = (tx_dict["invoice_id"], tx_dict["invoice_row"])
+                    existing = self.repository.find_invoice_row(*source, user_id)
+                    existing_id = existing.id if existing else source_rows.get(source)
+                    if existing_id:
+                        results.append(
+                            TransactionResult(
+                                success=True,
+                                transaction_id=existing_id,
+                                already_exists=True,
+                                original_data=transaction_data,
+                            )
+                        )
+                        continue
 
                 tag_ids = tx_dict.pop("tag_ids", [])
                 tx_dict["tags"] = self.tag_service.validate_tag_assignment(
@@ -122,6 +141,10 @@ class TransactionService:
                     tx_dict["balance_impact"] = 0  # Default case
 
                 successful_transactions.append(tx_dict)
+                if tx_dict.get("invoice_id"):
+                    source_rows[(tx_dict["invoice_id"], tx_dict["invoice_row"])] = (
+                        tx_dict["id"]
+                    )
 
                 results.append(
                     TransactionResult(
@@ -176,9 +199,13 @@ class TransactionService:
             except Exception as e:
                 logger.error(f"Bulk insert failed: {str(e)}")
 
-                # Mark all successful validations as failed due to database error
+                # Pending source-row duplicates also failed if their new insert rolled back.
+                pending_ids = {data["id"] for data in successful_transactions}
                 for result in results:
-                    if result.success:
+                    if result.success and (
+                        not result.already_exists
+                        or result.transaction_id in pending_ids
+                    ):
                         result.success = False
                         result.transaction_id = None
                         result.error_message = "Database insert failed"
@@ -187,7 +214,7 @@ class TransactionService:
                 successful_transactions = []
 
         # Calculate summary statistics
-        total_successful = len(successful_transactions)
+        total_successful = sum(result.success for result in results)
         total_failed = len(bulk_request.transactions) - total_successful
 
         return TransactionBulkResponse(
@@ -195,6 +222,42 @@ class TransactionService:
             total_successful=total_successful,
             total_failed=total_failed,
             results=results,
+        )
+
+    def _prepare_invoice_transaction(self, data, user_id, invoice_cache=None):
+        if not data.get("invoice_id"):
+            if data.get("invoice_row"):
+                raise ValidationError(message="invoice_row requires invoice_id")
+            data["competence_month"] = data.get("competence_month") or data[
+                "date"
+            ].date().replace(day=1)
+            return
+        cache = invoice_cache if invoice_cache is not None else {}
+        invoice_id = data["invoice_id"]
+        if invoice_id not in cache:
+            cache[invoice_id] = InvoiceRepository(self.db).get_for_update(
+                invoice_id, user_id
+            )
+        invoice = cache[invoice_id]
+        if (
+            not invoice
+            or invoice.is_deleted
+            or invoice.credit_card_id != data.get("credit_card_id")
+        ):
+            raise ValidationError(
+                message="Invoice not found or does not belong to this card",
+                error_code="INVOICE_NOT_FOUND",
+            )
+        audit = invoice.raw_invoice.get("import_audit") or {}
+        rows = invoice.raw_invoice.get("transactions", [])
+        row = data.get("invoice_row")
+        if audit.get("status") != "reconciled" or not row or not 1 <= row <= len(rows):
+            raise ValidationError(
+                message="Invoice must be completely parsed and reconciled before saving",
+                error_code="INCOMPLETE_INVOICE",
+            )
+        data["competence_month"] = (
+            data.get("competence_month") or invoice.competence_month
         )
 
     def _validate_transaction_ownership(self, transaction_data, user_id: UUID) -> None:
@@ -255,6 +318,7 @@ class TransactionService:
     ) -> Transaction:
         transaction_data = transaction.model_dump()
         transaction_data["user_id"] = user_id
+        self._prepare_invoice_transaction(transaction_data, user_id)
         tag_ids = transaction_data.pop("tag_ids", [])
         transaction_data["tags"] = self.tag_service.validate_tag_assignment(
             tag_ids, user_id

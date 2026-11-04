@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy import and_, asc, desc, func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.domains.invoices.models import Invoice
@@ -18,11 +19,43 @@ class InvoiceRepository:
     def __init__(self, db: Session):
         self.db = db
 
+    def get_by_source(
+        self, user_id: UUID, credit_card_id: UUID, source_hash: str
+    ) -> Optional[Invoice]:
+        return (
+            self.db.query(Invoice)
+            .filter(
+                Invoice.user_id == user_id,
+                Invoice.credit_card_id == credit_card_id,
+                Invoice.source_hash == source_hash,
+            )
+            .first()
+        )
+
+    def get_for_update(self, invoice_id: UUID, user_id: UUID) -> Optional[Invoice]:
+        return (
+            self.db.query(Invoice)
+            .filter(Invoice.id == invoice_id, Invoice.user_id == user_id)
+            .with_for_update()
+            .first()
+        )
+
     def create(self, invoice_data: dict) -> Invoice:
         """Create a new invoice"""
         db_invoice = Invoice(**invoice_data)
         self.db.add(db_invoice)
-        self.db.commit()
+        try:
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            source_hash = invoice_data.get("source_hash")
+            if source_hash:
+                existing = self.get_by_source(
+                    invoice_data["user_id"], invoice_data["credit_card_id"], source_hash
+                )
+                if existing:
+                    return existing
+            raise
         self.db.refresh(db_invoice)
         return db_invoice
 

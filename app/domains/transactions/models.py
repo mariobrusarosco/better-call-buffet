@@ -7,10 +7,13 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
@@ -28,6 +31,9 @@ class Transaction(Base):
     amount = Column(DECIMAL(15, 2), nullable=False)
     description = Column(String, nullable=False)
     date = Column(DateTime, nullable=False)
+    competence_month = Column(Date, nullable=True)
+    invoice_id = Column(UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=True)
+    invoice_row = Column(Integer, nullable=True)
     movement_type = Column(String, nullable=False)
     account_id = Column(UUID(as_uuid=True), ForeignKey("accounts.id"), nullable=True)
     credit_card_id = Column(
@@ -106,6 +112,14 @@ class Transaction(Base):
         Index("idx_transactions_vendor_id", "vendor_id"),
         Index("idx_transactions_subscription_id", "subscription_id"),
         Index("idx_transactions_installment_id", "installment_id"),
+        Index("idx_transactions_card_competence", "credit_card_id", "competence_month"),
+        Index(
+            "uq_transactions_invoice_row",
+            "invoice_id",
+            "invoice_row",
+            unique=True,
+            postgresql_where=text("is_deleted = false AND invoice_row IS NOT NULL"),
+        ),
     )
 
     # Relationships - temporarily removed to avoid circular import issues

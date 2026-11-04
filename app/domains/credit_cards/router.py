@@ -33,12 +33,16 @@ from app.domains.credit_cards.service import (
 )
 from app.domains.invoices.schemas import (
     Invoice,
+    InvoiceCompetenceUpdate,
     InvoiceFilters,
     InvoiceIn,
     InvoiceListResponse,
     PaginationMeta,
 )
-from app.domains.invoices.service import InvoiceService
+from app.domains.invoices.service import (
+    InvoiceService,
+    InvoiceTransactionProcessingError,
+)
 from app.domains.transactions.schemas import TransactionFilters, TransactionListResponse
 from app.domains.transactions.service import TransactionService
 
@@ -300,6 +304,8 @@ async def parse_credit_card_invoice_pdf_endpoint(
         )
         return Invoice.model_validate(invoice)
 
+    except InvoiceTransactionProcessingError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except HTTPException:
         raise  # Re-raise HTTP exceptions as-is
     except Exception as e:
@@ -395,6 +401,23 @@ def get_invoices(
         raise HTTPException(status_code=500, detail="Error retrieving invoices")
 
 
+@router.patch("/{credit_card_id}/invoices/{invoice_id}", response_model=Invoice)
+def update_invoice_competence(
+    credit_card_id: UUID,
+    invoice_id: UUID,
+    changes: InvoiceCompetenceUpdate,
+    db: Session = Depends(get_db_session),
+    current_user_id: UUID = Depends(get_current_user_id),
+):
+    service = InvoiceService(db)
+    invoice = service.get_invoice_by_id(invoice_id, current_user_id)
+    if not invoice or invoice.credit_card_id != credit_card_id or invoice.is_deleted:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    return service.update_competence(
+        invoice_id, current_user_id, changes.competence_month
+    )
+
+
 @router.delete("/{credit_card_id}/invoices/{invoice_id}", status_code=204)
 def delete_invoice_endpoint(
     credit_card_id: UUID = Path(..., description="The ID of the credit card"),
@@ -463,6 +486,8 @@ def get_credit_card_transactions_endpoint(
     date_to: Optional[datetime] = Query(
         None, description="Filter transactions to this date"
     ),
+    date_basis: Literal["transaction", "competence"] = Query("transaction"),
+    invoice_id: Optional[UUID] = Query(None),
     # Content filters
     movement_type: Optional[List[str]] = Query(
         None, description="Filter by movement type (income/expense)"
@@ -541,6 +566,8 @@ def get_credit_card_transactions_endpoint(
         page=page,
         per_page=per_page,
         date_from=date_from,
+        date_basis=date_basis,
+        invoice_id=invoice_id,
         date_to=date_to,
         movement_type=final_movement_type,
         tag_ids=tag_ids,

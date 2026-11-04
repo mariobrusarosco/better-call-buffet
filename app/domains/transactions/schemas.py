@@ -1,3 +1,4 @@
+from datetime import date as Date
 from datetime import datetime
 from typing import List, Literal, Optional
 from uuid import UUID
@@ -11,7 +12,18 @@ from app.domains.transactions.constants import MovementType
 from app.domains.vendors.schemas import VendorResponse
 
 
+class CompetenceMonth(BaseModel):
+    competence_month: Optional[Date] = None
+
+    @field_validator("competence_month")
+    @classmethod
+    def first_day_of_month(cls, value):
+        return value.replace(day=1) if value else value
+
+
 class TransactionData(BaseModel):
+    invoice_row: Optional[int] = Field(default=None, ge=1)
+    source_page: Optional[int] = Field(default=None, ge=1)
     date: str = Field(description="Transaction date in ISO format")
     description: str = Field(description="Complete transaction description")
     amount: str = Field(
@@ -36,7 +48,9 @@ class TransactionData(BaseModel):
         return v
 
 
-class TransactionBase(BaseModel):
+class TransactionBase(CompetenceMonth):
+    invoice_id: Optional[UUID] = None
+    invoice_row: Optional[int] = Field(default=None, ge=1)
     account_id: Optional[UUID] = None
     credit_card_id: Optional[UUID] = None
     # Transfer support (for account-to-account transfers)
@@ -75,7 +89,7 @@ class TransactionIn(TransactionBase):
     pass
 
 
-class TransactionUpdate(BaseModel):
+class TransactionUpdate(CompetenceMonth):
     date: Optional[datetime] = None
 
     amount: Optional[float] = None
@@ -223,6 +237,8 @@ class TransactionFilters(BaseModel):
     """
 
     # Date range filters
+    date_basis: Literal["transaction", "competence"] = "transaction"
+    invoice_id: Optional[UUID] = None
     date_from: Optional[datetime] = None
     date_to: Optional[datetime] = None
 
@@ -282,8 +298,23 @@ class TransactionListResponse(BaseModel):
 
 
 # Bulk transaction schemas
-class TransactionBulkIn(BaseModel):
+class TransactionBulkIn(CompetenceMonth):
     """Individual transaction for bulk operations"""
+
+    invoice_id: Optional[UUID] = None
+    invoice_row: Optional[int] = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def require_invoice_source(self):
+        if self.invoice_id and (
+            self.invoice_row is None or "movement_type" not in self.model_fields_set
+        ):
+            raise ValueError(
+                "Invoice imports require invoice_row and explicit movement_type"
+            )
+        if self.invoice_row is not None and not self.invoice_id:
+            raise ValueError("invoice_row requires invoice_id")
+        return self
 
     account_id: Optional[UUID] = None
     credit_card_id: Optional[UUID] = None
@@ -383,6 +414,7 @@ class TransactionResult(BaseModel):
 
     success: bool
     transaction_id: Optional[UUID] = None
+    already_exists: bool = False
     error_message: Optional[str] = None
     error_code: Optional[str] = None
     original_data: Optional[TransactionBulkIn] = None

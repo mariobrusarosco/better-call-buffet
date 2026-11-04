@@ -3,7 +3,9 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple, cast
 from uuid import UUID
 
-from sqlalchemy import and_, asc, case, desc, func, or_
+from sqlalchemy import Date, and_, asc, case
+from sqlalchemy import cast as sql_cast
+from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.domains.credit_cards.models import CreditCard
@@ -93,6 +95,24 @@ class TransactionRepository:
             for transaction_id in transaction_ids
             if transaction_id in transactions_by_id
         ]
+
+    def find_invoice_row(self, invoice_id: UUID, invoice_row: int, user_id: UUID):
+        return (
+            self.db.query(Transaction)
+            .filter(
+                Transaction.invoice_id == invoice_id,
+                Transaction.invoice_row == invoice_row,
+                Transaction.user_id == user_id,
+                Transaction.is_deleted.is_(False),
+            )
+            .first()
+        )
+
+    def move_invoice_competence(self, invoice_id, old_month, new_month):
+        self.db.query(Transaction).filter(
+            Transaction.invoice_id == invoice_id,
+            Transaction.competence_month == old_month,
+        ).update({Transaction.competence_month: new_month}, synchronize_session=False)
 
     def create(self, transaction_data: dict):
         try:
@@ -275,11 +295,19 @@ class TransactionRepository:
 
     def _apply_filters(self, query, filters: TransactionFilters):
         """🔧 Private method to build WHERE conditions dynamically"""
-        # Date range filters
+        # Statement membership is independent of either reporting date.
+        if filters.invoice_id:
+            query = query.filter(Transaction.invoice_id == filters.invoice_id)
+        filter_date: Any = Transaction.date
+        if filters.date_basis == "competence":
+            filter_date = func.coalesce(
+                Transaction.competence_month,
+                sql_cast(func.date_trunc("month", Transaction.date), Date),
+            )
         if filters.date_from:
-            query = query.filter(Transaction.date >= filters.date_from)
+            query = query.filter(filter_date >= filters.date_from)
         if filters.date_to:
-            query = query.filter(Transaction.date <= filters.date_to)
+            query = query.filter(filter_date <= filters.date_to)
 
         # Content filters
         if filters.movement_type:

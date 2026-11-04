@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
@@ -29,16 +29,24 @@ class CreditCardRawInvoice(BaseModel):
     installment_options: List[CreditCardInstallmentOption]
     transactions: List[TransactionData]  # Use unified TransactionData
     next_due_info: Optional[CreditCardNextDueInfo] = None
+    import_audit: Optional[Dict[str, Any]] = None
 
 
 # Schema for creating an invoice (what frontend/AI sends)
 class InvoiceIn(BaseModel):
+    competence_month: Optional[date] = None
+    source_hash: Optional[str] = None
     credit_card_id: UUID
     raw_invoice: CreditCardRawInvoice
 
 
+class InvoiceCompetenceUpdate(BaseModel):
+    competence_month: date
+
+
 # Schema for updating an invoice (partial fields)
 class InvoiceUpdateIn(BaseModel):
+    competence_month: Optional[date] = None
     credit_card_id: Optional[UUID] = None
     raw_invoice: Optional[CreditCardRawInvoice] = None
     is_paid: Optional[bool] = None
@@ -87,6 +95,7 @@ class InvoiceFilters(BaseModel):
 
 # Schema for API responses (what users see)
 class Invoice(BaseModel):
+    competence_month: Optional[date] = None
     id: UUID
     credit_card_id: UUID
     broker_id: UUID
@@ -96,7 +105,7 @@ class Invoice(BaseModel):
     user_id: UUID
     # Missing fields from model
     period_start: Optional[datetime] = None
-    period_end: Optional[datetime] = None  
+    period_end: Optional[datetime] = None
     due_date: Optional[datetime] = None
     total_amount: Optional[float] = None
     created_at: datetime
