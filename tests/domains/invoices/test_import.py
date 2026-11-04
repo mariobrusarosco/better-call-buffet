@@ -196,6 +196,23 @@ def test_missing_movement_type_or_foreign_invoice_cannot_import(world):
     assert result.results[0].error_code == "INVOICE_NOT_FOUND"
 
 
+def test_card_spending_uses_selected_competence_and_nets_refunds(world):
+    TransactionService(world.db).create_transactions_bulk_with_validation(
+        TransactionBulkRequest(transactions=world.rows), world.user.id
+    )
+    body = world.client.get(
+        "/api/v1/cashflow",
+        params=dict(
+            date_from="2026-11-01",
+            date_to="2026-11-30",
+            account_id=str(world.account.id),
+            card_date_basis="competence",
+        ),
+    ).json()
+    assert Decimal(body["card_spending"]) == Decimal("95.00")
+    assert Decimal(body["total_expenses"]) == 0
+
+
 def test_soft_deleted_source_can_be_reimported_without_duplicating_live_rows(world):
     service = TransactionService(world.db)
     request = TransactionBulkRequest(transactions=world.rows)

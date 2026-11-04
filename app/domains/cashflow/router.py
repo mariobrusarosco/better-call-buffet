@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -24,6 +24,7 @@ def get_monthly_cashflow(
     date_from: date,
     date_to: date,
     account_id: Optional[UUID] = None,
+    card_date_basis: Literal["transaction", "competence"] = "transaction",
     user_id: UUID = Depends(get_current_user_id),
     service: CashflowService = Depends(get_cashflow_service),
 ):
@@ -32,5 +33,9 @@ def get_monthly_cashflow(
     Returns monthly breakdown and total summary.
     """
     return service.get_monthly_cashflow(
-        user_id=user_id, date_from=date_from, date_to=date_to, account_id=account_id
+        user_id=user_id,
+        date_from=date_from,
+        date_to=date_to,
+        account_id=account_id,
+        card_date_basis=card_date_basis,
     )

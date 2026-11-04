@@ -1,11 +1,14 @@
 from datetime import date
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
 from sqlalchemy import case, func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from app.domains.cashflow.scope import cashflow_scope
+from app.domains.credit_cards.models import CreditCard
+from app.domains.transactions.constants import MovementType
 from app.domains.transactions.models import Transaction
 
 
@@ -52,3 +55,35 @@ class CashflowRepository:
             }
             for r in results
         ]
+
+    def get_card_spending(
+        self,
+        user_id: UUID,
+        date_from: date,
+        date_to: date,
+        account_id: UUID,
+        date_basis: str = "transaction",
+    ) -> Decimal:
+        """
+        Total spent on the credit cards this account pays, by purchase date.
+        """
+        query: Query = self.db.query(
+            func.sum(
+                case(
+                    (
+                        Transaction.movement_type == MovementType.EXPENSE.value,
+                        Transaction.amount,
+                    ),
+                    (
+                        Transaction.movement_type == MovementType.INCOME.value,
+                        -Transaction.amount,
+                    ),
+                    else_=0,
+                )
+            )
+        ).join(CreditCard, Transaction.credit_card_id == CreditCard.id)
+        query = cashflow_scope(query, user_id, date_from, date_to, date_basis)
+        query = query.filter(
+            CreditCard.account_id == account_id,
+        )
+        return query.scalar() or Decimal(0)
