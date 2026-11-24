@@ -247,7 +247,12 @@ class TransactionFilters(BaseModel):
     tag_ids: Optional[List[UUID]] = None
     exclude_tag_ids: Optional[List[UUID]] = None
     tag_match: Literal["all", "any"] = "all"
+    # False: only transactions without tags; True: only tagged ones
+    has_tags: Optional[bool] = None
     description_contains: Optional[str] = None  # Partial match
+
+    # Where the transaction happened: account and/or credit card ids
+    source_ids: Optional[List[UUID]] = None
 
     # Amount filters
     amount_min: Optional[float] = None

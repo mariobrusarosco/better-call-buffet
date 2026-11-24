@@ -324,6 +324,17 @@ class TransactionRepository:
         if filters.exclude_tag_ids:
             for tag_id in filters.exclude_tag_ids:
                 query = query.filter(~Transaction.tags.any(Tag.id == tag_id))
+        if filters.has_tags is not None:
+            query = query.filter(
+                Transaction.tags.any() if filters.has_tags else ~Transaction.tags.any()
+            )
+        if filters.source_ids:
+            query = query.filter(
+                or_(
+                    Transaction.account_id.in_(filters.source_ids),
+                    Transaction.credit_card_id.in_(filters.source_ids),
+                )
+            )
         if filters.description_contains:
             query = query.filter(
                 Transaction.description.ilike(f"%{filters.description_contains}%")

@@ -150,6 +150,13 @@ def get_account_transactions_endpoint(
         None, description="Exclude transactions with these tags"
     ),
     tag_match: Literal["all", "any"] = Query("all"),
+    has_tags: Optional[bool] = Query(
+        None, description="false: only untagged transactions; true: only tagged ones"
+    ),
+    source_ids: Optional[List[UUID]] = Query(
+        None,
+        description="Only transactions of these accounts or credit cards (the account's own id for its direct rows)",
+    ),
     description_contains: Optional[str] = Query(
         None, description="Filter by description (partial match)"
     ),
@@ -206,6 +213,8 @@ def get_account_transactions_endpoint(
             tag_ids=tag_ids,
             exclude_tag_ids=exclude_tag_ids,
             tag_match=tag_match,
+            has_tags=has_tags,
+            source_ids=source_ids,
             description_contains=description_contains,
             amount_min=amount_min,
             amount_max=amount_max,
