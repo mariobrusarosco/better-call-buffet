@@ -17,23 +17,12 @@ from app.db.connection_and_session import Base
 from app.domains.accounts.models import Account
 from app.domains.balance_points.models import BalancePoint
 from app.domains.brokers.models import Broker
-from app.domains.cashflow.views.models import (
-    CashflowView,
-    CashflowViewGroup,
-    CashflowViewGroupTag,
-)
 from app.domains.credit_cards.models import CreditCard
 from app.domains.installments.models import Installment, InstallmentPlan
 from app.domains.invoices.models import Invoice
 from app.domains.refresh_tokens.models import RefreshToken
 from app.domains.statements.models import Statement
 from app.domains.subscriptions.models import Subscription
-from app.domains.tags.models import (
-    Tag,
-    installment_plan_tags,
-    subscription_tags,
-    transaction_tags,
-)
 from app.domains.transactions.models import Transaction
 from app.domains.users.models import User
 from app.domains.vendors.models import Vendor
@@ -57,13 +46,6 @@ def validate_model_registration():
         "transactions",
         "balance_points",
         "refresh_tokens",
-        "tags",
-        "transaction_tags",
-        "subscription_tags",
-        "installment_plan_tags",
-        "cashflow_views",
-        "cashflow_view_groups",
-        "cashflow_view_group_tags",
         "vendors",
         "subscriptions",
         "installment_plans",

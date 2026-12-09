@@ -3,10 +3,8 @@ from enum import Enum
 from typing import List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator
 
-from app.domains.tags.constants import MAX_TAGS_PER_ENTITY
-from app.domains.tags.schemas import TagResponse
 from app.domains.vendors.schemas import VendorResponse
 
 
@@ -54,18 +52,12 @@ class InstallmentPlanBase(BaseModel):
     installment_count: int = Field(gt=0)
     start_date: date
     vendor_id: Optional[UUID] = None
-    tag_ids: List[UUID] = Field(default_factory=list, max_length=MAX_TAGS_PER_ENTITY)
     credit_card_id: Optional[UUID] = None
     status: InstallmentPlanStatus = InstallmentPlanStatus.active
 
 
 class InstallmentPlanCreate(InstallmentPlanBase):
-    @field_validator("tag_ids")
-    @classmethod
-    def validate_unique_tag_ids(cls, value: List[UUID]) -> List[UUID]:
-        if len(set(value)) != len(value):
-            raise ValueError("tag_ids must not contain duplicates")
-        return value
+    pass
 
 
 class InstallmentPlanUpdate(BaseModel):
@@ -75,15 +67,13 @@ class InstallmentPlanUpdate(BaseModel):
     editable here: the generated installments would no longer add up. Adjust a
     single installment with PATCH /installments/{installment_id} instead.
 
-    `description`, `vendor_id` and `credit_card_id` accept null to clear them;
-    `tag_ids: null` or `[]` removes all tags.
+    `description`, `vendor_id` and `credit_card_id` accept null to clear them.
     """
 
     name: Optional[str] = Field(default=None, min_length=1)
     description: Optional[str] = None
     status: Optional[InstallmentPlanStatus] = None
     vendor_id: Optional[UUID] = None
-    tag_ids: Optional[List[UUID]] = Field(default=None, max_length=MAX_TAGS_PER_ENTITY)
     credit_card_id: Optional[UUID] = None
 
     @field_validator("name")
@@ -105,15 +95,6 @@ class InstallmentPlanUpdate(BaseModel):
             raise ValueError("status cannot be null")
         return value
 
-    @field_validator("tag_ids")
-    @classmethod
-    def validate_unique_tag_ids(
-        cls, value: Optional[List[UUID]]
-    ) -> Optional[List[UUID]]:
-        if value is not None and len(set(value)) != len(value):
-            raise ValueError("tag_ids must not contain duplicates")
-        return value
-
 
 class InstallmentPlanResponse(InstallmentPlanBase):
     id: UUID
@@ -123,23 +104,8 @@ class InstallmentPlanResponse(InstallmentPlanBase):
 
     # Nested objects
     vendor: Optional[VendorResponse] = None
-    tags: List[TagResponse] = Field(default_factory=list)
     # We include installments optionally to avoid massive payloads in lists
     installments: Optional[List[InstallmentResponse]] = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def prepare_tags(cls, data):
-        if hasattr(data, "__dict__"):
-            prepared = {
-                field_name: getattr(data, field_name, None)
-                for field_name in cls.model_fields
-            }
-            tags = list(getattr(data, "tags", []) or [])
-            prepared["tags"] = tags
-            prepared["tag_ids"] = [tag.id for tag in tags]
-            return prepared
-        return data
 
     class Config:
         from_attributes = True
@@ -150,8 +116,6 @@ class InstallmentFilters(BaseModel):
 
     status: Optional[InstallmentPlanStatus] = None
     vendor_id: Optional[UUID] = None
-    tag_ids: Optional[List[UUID]] = None
-    tag_match: str = "all"
     credit_card_id: Optional[UUID] = None
 
     # Pagination

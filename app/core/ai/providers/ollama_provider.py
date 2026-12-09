@@ -150,7 +150,6 @@ class OllamaProvider(BaseAIProvider):
                     description=transaction.get("description", ""),
                     amount=transaction.get("amount", ""),
                     movement_type=transaction.get("movement_type", "other"),
-                    tags=transaction.get("tags", []),
                 )
             )
 

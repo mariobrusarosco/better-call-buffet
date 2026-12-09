@@ -1,5 +1,8 @@
 # Tags and Aggregations Domain
 
+> **Removed (2026-12-08):** tags were removed from the app and the database. See
+> `docs/decisions/015-remove-tags-and-cashflow.md`. Kept for history.
+
 > **Superseded (2026-10-08):** tag dimensions and aggregation views were removed.
 > See `docs/decisions/010-flat-tags-and-tag-groups.md` and `docs/domains/tag-groups.md`.
 

@@ -61,9 +61,6 @@ class Transaction(Base):
 
     # Relationships
     account = relationship("Account", foreign_keys=[account_id])
-    tags = relationship(
-        "Tag", secondary="transaction_tags", back_populates="transactions"
-    )
     credit_card = relationship("CreditCard", foreign_keys=[credit_card_id])
     vendor = relationship("Vendor", foreign_keys=[vendor_id])
     subscription = relationship("Subscription", foreign_keys=[subscription_id])

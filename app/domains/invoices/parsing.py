@@ -240,7 +240,6 @@ def parse_nubank(document: ExtractedInvoice) -> Optional[Dict[str, Any]]:
                     description=description,
                     amount=f"{amount:.2f}",
                     movement_type=movement,
-                    tags=[],
                     invoice_row=len(transactions) + 1,
                     source_page=page_number,
                 )

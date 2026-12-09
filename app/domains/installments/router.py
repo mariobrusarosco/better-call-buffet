@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional
+from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -39,8 +39,6 @@ def create_installment_plan(
 def list_installment_plans(
     status: Optional[str] = Query(None),
     vendor_id: Optional[UUID] = Query(None),
-    tag_ids: Optional[List[UUID]] = Query(None),
-    tag_match: Literal["all", "any"] = Query("all"),
     credit_card_id: Optional[UUID] = Query(None),
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100),
@@ -52,8 +50,6 @@ def list_installment_plans(
     filters = InstallmentFilters(
         status=status,
         vendor_id=vendor_id,
-        tag_ids=tag_ids,
-        tag_match=tag_match,
         credit_card_id=credit_card_id,
         page=page,
         per_page=per_page,
@@ -82,10 +78,10 @@ def update_installment_plan(
     db: Session = Depends(get_db_session),
     current_user_id: UUID = Depends(get_current_user_id),
 ):
-    """Edit a plan's details (name, description, status, vendor, card, tags).
+    """Edit a plan's details (name, description, status, vendor, card).
 
     Errors propagate to the global handlers: 404 for an unknown plan, 422 for
-    invalid input or a vendor/card/tag the user doesn't own.
+    invalid input or a vendor/card the user doesn't own.
     """
     return InstallmentService(db).update_plan(plan_id, plan_in, current_user_id)
 

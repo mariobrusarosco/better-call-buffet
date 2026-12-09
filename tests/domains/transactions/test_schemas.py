@@ -23,8 +23,6 @@ def build_transaction(**overrides):
         "amount": 19.9,
         "description": "Estadao",
         "movement_type": "expense",
-        "tag_ids": [],
-        "tags": [],
         "ignored": False,
         "vendor_id": None,
         "subscription_id": None,
@@ -88,7 +86,7 @@ def test_bulk_update_rejects_duplicate_transaction_ids():
     with pytest.raises(ValidationError, match="must not contain duplicates"):
         TransactionBulkUpdate(
             transaction_ids=[transaction_id, transaction_id],
-            changes={"tag_ids": [uuid4()]},
+            changes={"is_paid": True},
         )
 
 

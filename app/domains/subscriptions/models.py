@@ -71,7 +71,4 @@ class Subscription(Base):
     # Relationships
     user = relationship("User", foreign_keys=[user_id])
     vendor = relationship("Vendor", foreign_keys=[vendor_id])
-    tags = relationship(
-        "Tag", secondary="subscription_tags", back_populates="subscriptions"
-    )
     transactions = relationship("Transaction", back_populates="subscription")

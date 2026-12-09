@@ -31,7 +31,6 @@ from app.domains.subscriptions.schemas import (
     UpcomingPaymentResponse,
     UpcomingPaymentsListResponse,
 )
-from app.domains.tags.service import TagService
 from app.domains.vendors.service import VendorService
 
 logger = get_logger(__name__)
@@ -42,7 +41,6 @@ class InstallmentService:
         self.db = db
         self.repository = InstallmentRepository(db)
         self.vendor_service = VendorService(db)
-        self.tag_service = TagService(db)
         self.credit_card_service = CreditCardService(db)
 
     def create_plan(
@@ -54,8 +52,6 @@ class InstallmentService:
         # 1. Validate Ownership
         if plan_data.vendor_id:
             self.vendor_service.get_vendor(plan_data.vendor_id, user_id)
-
-        tags = self.tag_service.validate_tag_assignment(plan_data.tag_ids, user_id)
 
         if plan_data.credit_card_id:
             self._ensure_credit_card_owned(plan_data.credit_card_id, user_id)
@@ -70,7 +66,6 @@ class InstallmentService:
             start_date=plan_data.start_date,
             status=InstallmentPlanStatus.active,
             vendor_id=plan_data.vendor_id,
-            tags=tags,
             credit_card_id=plan_data.credit_card_id,
         )
 
@@ -165,11 +160,6 @@ class InstallmentService:
         if update_data.get("credit_card_id"):
             self._ensure_credit_card_owned(update_data["credit_card_id"], user_id)
 
-        if "tag_ids" in update_data:
-            plan.tags = self.tag_service.validate_tag_assignment(
-                update_data.pop("tag_ids") or [], user_id
-            )
-
         for key, value in update_data.items():
             setattr(plan, key, value)
 
@@ -223,8 +213,8 @@ class InstallmentService:
         """
         Links a real transaction to a projected installment.
 
-        The transaction keeps its own vendor and tags; the plan's are never
-        copied onto it.
+        The transaction keeps its own vendor; the plan's is never copied onto
+        it.
         """
         # Local import to avoid circular dependency
         from app.domains.transactions.schemas import TransactionUpdate

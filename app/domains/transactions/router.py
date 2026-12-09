@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -24,23 +24,6 @@ from app.domains.transactions.service import TransactionService
 router = APIRouter()
 
 
-def _parse_uuid_list(values: Optional[List[str]]) -> Optional[List[UUID]]:
-    if not values:
-        return None
-    parsed = []
-    for value in values:
-        for raw_uuid in value.split(","):
-            try:
-                parsed.append(UUID(raw_uuid.strip()))
-            except ValueError as exc:
-                from fastapi import HTTPException
-
-                raise HTTPException(
-                    status_code=422, detail=f"Invalid UUID format: {raw_uuid}"
-                ) from exc
-    return parsed
-
-
 @router.get("", response_model=TransactionListResponse)
 def get_user_transactions(
     # Pagination parameters
@@ -57,15 +40,6 @@ def get_user_transactions(
     movement_type: Optional[List[str]] = Query(
         None, description="Filter by movement type (e.g., income, expense)"
     ),
-    tag_ids: Optional[List[str]] = Query(
-        None,
-        description="Required tag IDs (comma-separated or repeated)",
-    ),
-    exclude_tag_ids: Optional[List[str]] = Query(
-        None,
-        description="Excluded tag IDs (comma-separated or repeated)",
-    ),
-    tag_match: Literal["all", "any"] = Query("all"),
     description_contains: Optional[str] = Query(
         None, description="Filter by description (partial match)"
     ),
@@ -99,7 +73,7 @@ def get_user_transactions(
 
     Benefits:
     - ✅ Single endpoint for all user financial data
-    - ✅ Comprehensive filtering by date, amount, tags, type, etc.
+    - ✅ Comprehensive filtering by date, amount, type, etc.
     - ✅ Consistent pagination across all transaction endpoints
     - ✅ Flexible sorting options
     - ✅ Type-safe query parameter validation
@@ -125,9 +99,6 @@ def get_user_transactions(
         date_from=date_from,
         date_to=date_to,
         movement_type=final_movement_type,
-        tag_ids=_parse_uuid_list(tag_ids),
-        exclude_tag_ids=_parse_uuid_list(exclude_tag_ids),
-        tag_match=tag_match,
         description_contains=description_contains,
         amount_min=amount_min,
         amount_max=amount_max,
@@ -259,7 +230,6 @@ def update_transaction_endpoint(
     Use Cases:
     - Fix incorrect transaction amount
     - Update transaction description
-    - Replace transaction tags
     - Mark transaction as paid/unpaid
     - Move transaction to different account/card
 
@@ -270,10 +240,10 @@ def update_transaction_endpoint(
         "description": "Groceries from Whole Foods"
     }
 
-    2. Update amount and tags:
+    2. Update amount and payment status:
     {
         "amount": 150.00,
-        "tag_ids": ["tag-uuid"]
+        "is_paid": true
     }
 
     3. Switch from account to credit card:

@@ -12,7 +12,6 @@ from app.domains.credit_cards.schemas import CreditCardFilters
 from app.domains.credit_cards.service import CreditCardService
 from app.domains.invoices.repository import InvoiceRepository
 from app.domains.subscriptions.service import SubscriptionService
-from app.domains.tags.service import TagService
 from app.domains.transactions.constants import MovementType
 from app.domains.transactions.models import Transaction
 from app.domains.transactions.repository import TransactionRepository
@@ -41,7 +40,6 @@ class TransactionService:
         self.repository = TransactionRepository(db)
         self.account_service = AccountService(db)
         self.credit_card_service = CreditCardService(db)
-        self.tag_service = TagService(db)
         self.vendor_service = VendorService(db)
         self.subscription_service = SubscriptionService(db)
 
@@ -49,15 +47,7 @@ class TransactionService:
         self, transactions_data: List[Dict[str, Any]], user_id: UUID
     ) -> List[UUID]:
         try:
-            prepared = []
-            for transaction_data in transactions_data:
-                data = dict(transaction_data)
-                tag_ids = data.pop("tag_ids", [])
-                data["tags"] = self.tag_service.validate_tag_assignment(
-                    tag_ids, user_id
-                )
-                prepared.append(data)
-            return self.repository.bulk_create(prepared)
+            return self.repository.bulk_create(transactions_data)
 
         except Exception as e:
             self.db.rollback()
@@ -116,11 +106,6 @@ class TransactionService:
                             )
                         )
                         continue
-
-                tag_ids = tx_dict.pop("tag_ids", [])
-                tx_dict["tags"] = self.tag_service.validate_tag_assignment(
-                    tag_ids, user_id
-                )
 
                 # Validate vendor and subscription
                 self._validate_vendor_and_subscription(tx_dict, user_id)
@@ -293,8 +278,8 @@ class TransactionService:
         subscription_id = data.get("subscription_id")
 
         if subscription_id:
-            # Ownership check only: the transaction keeps its own vendor and
-            # tags, the subscription's are never copied onto it.
+            # Ownership check only: the transaction keeps its own vendor, the
+            # subscription's is never copied onto it.
             try:
                 self.subscription_service.get_subscription(subscription_id, user_id)
             except NotFoundError:
@@ -319,10 +304,6 @@ class TransactionService:
         transaction_data = transaction.model_dump()
         transaction_data["user_id"] = user_id
         self._prepare_invoice_transaction(transaction_data, user_id)
-        tag_ids = transaction_data.pop("tag_ids", [])
-        transaction_data["tags"] = self.tag_service.validate_tag_assignment(
-            tag_ids, user_id
-        )
 
         # Validate vendor and subscription
         self._validate_vendor_and_subscription(transaction_data, user_id)
@@ -748,12 +729,6 @@ class TransactionService:
     def _validate_update_references(
         self, update_data: Dict[str, Any], user_id: UUID
     ) -> None:
-        if "tag_ids" in update_data:
-            tag_ids = update_data.pop("tag_ids") or []
-            update_data["tags"] = self.tag_service.validate_tag_assignment(
-                tag_ids, user_id
-            )
-
         account_id = update_data.get("account_id")
         if account_id:
             account = self.account_service.get_account_by_id(account_id, user_id)

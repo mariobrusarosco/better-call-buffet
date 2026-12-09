@@ -1,9 +1,8 @@
-"""GET /accounts/{id}/transactions with the source and tag presence filters the
-account's transaction list uses.
+"""GET /accounts/{id}/transactions with the source filter the account's
+transaction list uses.
 
 - source_ids keeps the rows of the given account and/or linked cards; the
-  account's own id stands for its direct rows.
-- has_tags=false keeps the untagged rows only; true keeps the tagged ones."""
+  account's own id stands for its direct rows."""
 
 from datetime import datetime
 from types import SimpleNamespace
@@ -18,7 +17,6 @@ from app.db.connection_and_session import get_db_session, get_engine
 from app.domains.accounts.models import Account
 from app.domains.brokers.models import Broker
 from app.domains.credit_cards.models import CreditCard
-from app.domains.tags.models import Tag
 from app.domains.transactions.models import Transaction
 from app.domains.users.models import User
 from app.main import app
@@ -43,8 +41,8 @@ def db_session():
 @pytest.fixture
 def world(db_session):
     user = User(
-        email="account-transactions-source-tags@example.test",
-        full_name="Source And Tags Test",
+        email="account-transactions-source@example.test",
+        full_name="Source Filter Test",
         hashed_password="not-used",
     )
     db_session.add(user)
@@ -68,11 +66,9 @@ def world(db_session):
         )
         db_session.add(card)
         cards[name] = card
-    tag = Tag(user_id=user.id, name="uber", normalized_name="uber")
-    db_session.add(tag)
     db_session.flush()
 
-    def add_expense(description, card=None, tagged=False):
+    def add_expense(description, card=None):
         db_session.add(
             Transaction(
                 user_id=user.id,
@@ -83,7 +79,6 @@ def world(db_session):
                 amount=100,
                 description=description,
                 movement_type="expense",
-                tags=[tag] if tagged else [],
             )
         )
         db_session.commit()
@@ -118,9 +113,9 @@ def world(db_session):
 @pytest.fixture
 def mixed(world):
     world.add_expense("Rent")
-    world.add_expense("Uber ride", card="Nubank Ultra", tagged=True)
+    world.add_expense("Uber ride", card="Nubank Ultra")
     world.add_expense("Groceries", card="Nubank Ultra")
-    world.add_expense("Flight", card="Nubank Gold", tagged=True)
+    world.add_expense("Flight", card="Nubank Gold")
     return world
 
 
@@ -138,17 +133,3 @@ def test_source_ids_combine_account_and_card(mixed):
     gold = mixed.card_ids["Nubank Gold"]
 
     assert mixed.listed(source_ids=[mixed.account_id, gold]) == ["Flight", "Rent"]
-
-
-def test_has_tags_false_keeps_untagged_rows(mixed):
-    assert mixed.listed(has_tags="false") == ["Groceries", "Rent"]
-
-
-def test_has_tags_true_keeps_tagged_rows(mixed):
-    assert mixed.listed(has_tags="true") == ["Flight", "Uber ride"]
-
-
-def test_source_and_tag_filters_combine(mixed):
-    ultra = mixed.card_ids["Nubank Ultra"]
-
-    assert mixed.listed(source_ids=[ultra], has_tags="false") == ["Groceries"]

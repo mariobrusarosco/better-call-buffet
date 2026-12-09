@@ -1,38 +1,16 @@
-import json
-
-import pytest
-
 from app.domains.data_transfer.csv_handler import CSVHandler
 
+# An export made while tags existed still carries the tag_names column.
+EXPORT_WITH_TAG_NAMES = (
+    "transaction_date,transaction_amount,transaction_description,"
+    "transaction_movement_type,tag_names\n"
+    '2026-10-08,42.00,Appointment,expense,"[""Health"", ""Mother""]"\n'
+)
 
-def test_tag_names_round_trip_as_json_array():
-    handler = CSVHandler()
-    content = handler.generate_csv(
-        [
-            {
-                "transaction_date": "2026-10-08",
-                "transaction_amount": "42.00",
-                "transaction_description": "Appointment",
-                "transaction_movement_type": "expense",
-                "tag_names": json.dumps(["Health", "Mother"]),
-            }
-        ]
-    )
 
-    rows, errors = handler.parse_csv(content)
+def test_exports_with_the_removed_tag_names_column_still_parse():
+    rows, errors = CSVHandler().parse_csv(EXPORT_WITH_TAG_NAMES)
 
     assert errors == []
-    assert rows[0]["transaction_movement_type"] == "expense"
-    assert handler.parse_tag_names(rows[0]["tag_names"]) == ["Health", "Mother"]
-
-
-def test_tag_names_must_be_a_json_string_array():
-    handler = CSVHandler()
-
-    with pytest.raises(ValueError, match="tag_names must be a JSON array of strings"):
-        handler.parse_tag_names("Health, Mother")
-
-
-def test_tag_names_reject_case_insensitive_duplicates():
-    with pytest.raises(ValueError, match="must not contain duplicates"):
-        CSVHandler.parse_tag_names('["Health", "health"]')
+    assert rows[0]["transaction_description"] == "Appointment"
+    assert "tag_names" not in rows[0]

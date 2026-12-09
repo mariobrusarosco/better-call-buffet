@@ -3,10 +3,8 @@ from enum import Enum
 from typing import List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel
 
-from app.domains.tags.constants import MAX_TAGS_PER_ENTITY
-from app.domains.tags.schemas import TagResponse
 from app.domains.vendors.schemas import VendorResponse
 
 
@@ -26,17 +24,11 @@ class SubscriptionBase(BaseModel):
     # Paid from an account or a credit card, not both
     account_id: Optional[UUID] = None
     credit_card_id: Optional[UUID] = None
-    tag_ids: List[UUID] = Field(default_factory=list, max_length=MAX_TAGS_PER_ENTITY)
     is_active: bool = True
 
 
 class SubscriptionCreate(SubscriptionBase):
-    @field_validator("tag_ids")
-    @classmethod
-    def validate_unique_tag_ids(cls, value: List[UUID]) -> List[UUID]:
-        if len(set(value)) != len(value):
-            raise ValueError("tag_ids must not contain duplicates")
-        return value
+    pass
 
 
 class SubscriptionUpdate(BaseModel):
@@ -48,17 +40,7 @@ class SubscriptionUpdate(BaseModel):
     # Sending either one replaces the payment source: the one left out is cleared
     account_id: Optional[UUID] = None
     credit_card_id: Optional[UUID] = None
-    tag_ids: Optional[List[UUID]] = Field(default=None, max_length=MAX_TAGS_PER_ENTITY)
     is_active: Optional[bool] = None
-
-    @field_validator("tag_ids")
-    @classmethod
-    def validate_unique_tag_ids(
-        cls, value: Optional[List[UUID]]
-    ) -> Optional[List[UUID]]:
-        if value is not None and len(set(value)) != len(value):
-            raise ValueError("tag_ids must not contain duplicates")
-        return value
 
 
 class SubscriptionResponse(SubscriptionBase):
@@ -72,25 +54,6 @@ class SubscriptionResponse(SubscriptionBase):
 
     # Nested objects
     vendor: Optional[VendorResponse] = None
-    tags: List[TagResponse] = Field(default_factory=list)
-
-    @model_validator(mode="before")
-    @classmethod
-    def prepare_tags(cls, data):
-        if hasattr(data, "__dict__"):
-            # Copy only attributes that actually exist on the ORM model. Inserting
-            # None for response-only fields would override their Pydantic defaults.
-            missing = object()
-            prepared = {}
-            for field_name in cls.model_fields:
-                value = getattr(data, field_name, missing)
-                if value is not missing:
-                    prepared[field_name] = value
-            tags = list(getattr(data, "tags", []) or [])
-            prepared["tags"] = tags
-            prepared["tag_ids"] = [tag.id for tag in tags]
-            return prepared
-        return data
 
     class Config:
         from_attributes = True
@@ -99,17 +62,10 @@ class SubscriptionResponse(SubscriptionBase):
 class SubscriptionFilters(BaseModel):
     is_active: Optional[bool] = None
     vendor_id: Optional[UUID] = None
-    tag_ids: Optional[List[UUID]] = None
-    tag_match: str = "all"
 
     # Pagination
     page: int = 1
     per_page: int = 20
-
-
-class TagBreakdownItem(BaseModel):
-    name: str
-    amount: float
 
 
 class MonthlyForecastItem(BaseModel):
@@ -122,7 +78,6 @@ class SubscriptionSummary(BaseModel):
     yearly_projection: float
     due_next_30_days: float
     active_count: int
-    tag_breakdown: List[TagBreakdownItem]
     monthly_forecast: List[MonthlyForecastItem]
 
 

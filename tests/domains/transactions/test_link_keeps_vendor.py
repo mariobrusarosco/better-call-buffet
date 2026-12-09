@@ -1,6 +1,6 @@
 """Linking a transaction to an installment or a subscription, end to end. The
 link only marks the transaction as that payment: the transaction keeps its own
-vendor and tags, whatever the plan or subscription has."""
+vendor, whatever the plan or subscription has."""
 
 from datetime import date
 from types import SimpleNamespace
@@ -16,7 +16,6 @@ from app.domains.accounts.models import Account
 from app.domains.brokers.models import Broker
 from app.domains.installments.models import Installment, InstallmentPlan
 from app.domains.subscriptions.models import BillingCycle, Subscription
-from app.domains.tags.models import Tag
 from app.domains.users.models import User
 from app.domains.vendors.models import Vendor
 from app.main import app
@@ -41,7 +40,7 @@ def db_session():
 @pytest.fixture
 def world(db_session):
     user = User(
-        email="link-keeps-vendor-and-tags@example.test",
+        email="link-keeps-vendor@example.test",
         full_name="Link Test",
         hashed_password="not-used",
     )
@@ -55,13 +54,6 @@ def world(db_session):
     )
     db_session.add(account)
 
-    def add_tag(name):
-        tag = Tag(user_id=user.id, name=name, normalized_name=name.lower())
-        db_session.add(tag)
-        return tag
-
-    transaction_tag = add_tag("Mine")
-    template_tag = add_tag("Template")
     transaction_vendor = Vendor(user_id=user.id, name="Clinic")
     template_vendor = Vendor(user_id=user.id, name="Streaming")
     db_session.add_all([transaction_vendor, template_vendor])
@@ -74,7 +66,6 @@ def world(db_session):
         installment_count=10,
         start_date=date(2026, 8, 1),
         vendor_id=template_vendor.id,
-        tags=[template_tag],
     )
     db_session.add(plan)
     db_session.flush()
@@ -89,7 +80,6 @@ def world(db_session):
         next_due_date=date(2026, 8, 1),
         account_id=account.id,
         vendor_id=template_vendor.id,
-        tags=[template_tag],
     )
     db_session.add_all([installment, subscription])
     db_session.commit()
@@ -130,37 +120,29 @@ def world(db_session):
         link=link,
         installment_path=f"/api/v1/installments/{installment.id}/link-transaction",
         subscription_path=f"/api/v1/subscriptions/{subscription.id}/link-payment",
-        transaction_tag_id=str(transaction_tag.id),
         transaction_vendor_id=str(transaction_vendor.id),
     )
     app.dependency_overrides.clear()
 
 
-def vendor_and_tags_of(body):
-    vendor_id = body["vendor"]["id"] if body["vendor"] else None
-    return vendor_id, [tag["id"] for tag in body["tags"]]
+def vendor_of(body):
+    return body["vendor"]["id"] if body["vendor"] else None
 
 
 @pytest.mark.parametrize("path_name", ["installment_path", "subscription_path"])
-def test_link_keeps_the_transactions_vendor_and_tags(world, path_name):
-    transaction_id = world.add_expense(
-        vendor_id=world.transaction_vendor_id,
-        tag_ids=[world.transaction_tag_id],
-    )
+def test_link_keeps_the_transactions_vendor(world, path_name):
+    transaction_id = world.add_expense(vendor_id=world.transaction_vendor_id)
 
     linked = world.link(getattr(world, path_name), transaction_id)
 
     assert linked["is_paid"] is True
-    assert vendor_and_tags_of(linked) == (
-        world.transaction_vendor_id,
-        [world.transaction_tag_id],
-    )
+    assert vendor_of(linked) == world.transaction_vendor_id
 
 
 @pytest.mark.parametrize("path_name", ["installment_path", "subscription_path"])
-def test_link_leaves_an_untagged_transaction_untagged(world, path_name):
+def test_link_does_not_copy_the_template_vendor(world, path_name):
     transaction_id = world.add_expense()
 
     linked = world.link(getattr(world, path_name), transaction_id)
 
-    assert vendor_and_tags_of(linked) == (None, [])
+    assert vendor_of(linked) is None

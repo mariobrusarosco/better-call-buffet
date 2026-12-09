@@ -21,11 +21,9 @@ from app.domains.subscriptions.schemas import (
     SubscriptionResponse,
     SubscriptionSummary,
     SubscriptionUpdate,
-    TagBreakdownItem,
     UpcomingPaymentResponse,
     UpcomingPaymentsListResponse,
 )
-from app.domains.tags.service import TagService
 from app.domains.vendors.service import VendorService
 
 logger = get_logger(__name__)
@@ -36,7 +34,6 @@ class SubscriptionService:
         self.db = db
         self.repository = SubscriptionRepository(db)
         self.vendor_service = VendorService(db)
-        self.tag_service = TagService(db)
 
     def create_subscription(
         self, subscription_data: SubscriptionCreate, user_id: UUID
@@ -51,9 +48,6 @@ class SubscriptionService:
                     error_code="VENDOR_NOT_FOUND",
                 )
 
-        tags = self.tag_service.validate_tag_assignment(
-            subscription_data.tag_ids, user_id
-        )
         self._check_payment_source(
             subscription_data.account_id, subscription_data.credit_card_id, user_id
         )
@@ -66,7 +60,6 @@ class SubscriptionService:
             vendor_id=subscription_data.vendor_id,
             account_id=subscription_data.account_id,
             credit_card_id=subscription_data.credit_card_id,
-            tags=tags,
             is_active=subscription_data.is_active,
             user_id=user_id,
         )
@@ -111,11 +104,6 @@ class SubscriptionService:
                 )
 
         update_data = subscription_data.model_dump(exclude_unset=True)
-        if "tag_ids" in update_data:
-            tag_ids = update_data.pop("tag_ids") or []
-            subscription.tags = self.tag_service.validate_tag_assignment(
-                tag_ids, user_id
-            )
         # The payment source is one thing: sending either field replaces both,
         # so switching to a credit card clears the account
         if {"account_id", "credit_card_id"} & update_data.keys():
@@ -251,8 +239,8 @@ class SubscriptionService:
         """
         Link a transaction to a subscription, updating the transaction and advancing the due date.
 
-        The transaction keeps its own vendor and tags; the subscription's are
-        never copied onto it.
+        The transaction keeps its own vendor; the subscription's is never
+        copied onto it.
         """
         # Local import to avoid circular dependency
         from app.domains.transactions.schemas import TransactionUpdate
@@ -365,18 +353,11 @@ class SubscriptionService:
         active_subs = self.repository.get_all_active_by_user(user_id)
 
         monthly_burn_rate = 0.0
-        tag_map: Dict[str, float] = {}
 
         for sub in active_subs:
-            normalized_amount = self._normalize_to_monthly(
+            monthly_burn_rate += self._normalize_to_monthly(
                 sub.amount, sub.billing_cycle
             )
-            monthly_burn_rate += normalized_amount
-
-            # Tag totals may overlap by design when a subscription has several tags.
-            tag_names = [tag.name for tag in sub.tags] or ["Untagged"]
-            for tag_name in tag_names:
-                tag_map[tag_name] = tag_map.get(tag_name, 0.0) + normalized_amount
 
         yearly_projection = monthly_burn_rate * 12
 
@@ -395,10 +376,6 @@ class SubscriptionService:
                     due_next_30 += float(sub.amount)
                 temp_date = self._calculate_next_due_date(temp_date, sub.billing_cycle)
 
-        tag_breakdown = [
-            TagBreakdownItem(name=k, amount=round(v, 2)) for k, v in tag_map.items()
-        ]
-
         monthly_forecast = self._calculate_forecast(active_subs)
 
         return SubscriptionSummary(
@@ -406,6 +383,5 @@ class SubscriptionService:
             yearly_projection=round(yearly_projection, 2),
             due_next_30_days=round(due_next_30, 2),
             active_count=len(active_subs),
-            tag_breakdown=tag_breakdown,
             monthly_forecast=monthly_forecast,
         )

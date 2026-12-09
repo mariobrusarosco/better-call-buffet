@@ -2,7 +2,7 @@ from datetime import date
 from typing import List, Optional, Tuple
 from uuid import UUID
 
-from sqlalchemy import and_, asc, desc, or_
+from sqlalchemy import and_, asc, desc
 from sqlalchemy.orm import Session, joinedload
 
 from app.domains.installments.models import (
@@ -11,7 +11,6 @@ from app.domains.installments.models import (
     InstallmentPlanStatus,
 )
 from app.domains.installments.schemas import InstallmentFilters
-from app.domains.tags.models import Tag
 
 
 class InstallmentRepository:
@@ -31,7 +30,6 @@ class InstallmentRepository:
             self.db.query(InstallmentPlan)
             .options(
                 joinedload(InstallmentPlan.vendor),
-                joinedload(InstallmentPlan.tags),
                 joinedload(InstallmentPlan.credit_card),
                 joinedload(InstallmentPlan.installments),
             )
@@ -48,7 +46,6 @@ class InstallmentRepository:
             self.db.query(InstallmentPlan)
             .options(
                 joinedload(InstallmentPlan.vendor),
-                joinedload(InstallmentPlan.tags),
                 joinedload(InstallmentPlan.credit_card),
             )
             .filter(InstallmentPlan.user_id == user_id)
@@ -59,16 +56,6 @@ class InstallmentRepository:
                 query = query.filter(InstallmentPlan.status == filters.status)
             if filters.vendor_id:
                 query = query.filter(InstallmentPlan.vendor_id == filters.vendor_id)
-            if filters.tag_ids:
-                predicates = [
-                    InstallmentPlan.tags.any(Tag.id == tag_id)
-                    for tag_id in filters.tag_ids
-                ]
-                if filters.tag_match == "any":
-                    query = query.filter(or_(*predicates))
-                else:
-                    for predicate in predicates:
-                        query = query.filter(predicate)
             if filters.credit_card_id:
                 query = query.filter(
                     InstallmentPlan.credit_card_id == filters.credit_card_id

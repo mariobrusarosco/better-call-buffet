@@ -12,7 +12,7 @@ For the November 2026 regression: 10 processed pages, 131 debit rows for 13628.5
 
 ## Reporting behavior
 
-The card list defaults to competência and offers a purchase-date selector. The account overview requests net card spending by competência, including refunds as reductions. Its cash-account totals and balance history continue to use actual transaction dates. Existing cashflow views and other date-based consumers retain their current behavior; this change does not silently change every report in the application.
+The card list defaults to competência and offers a purchase-date selector. Account balance history and other date-based consumers keep using actual transaction dates; this change does not silently change every report in the application.
 
 The invoice history and import review expose the invoice month. Editing it moves linked transactions that still use the old invoice month; individual overrides to another month are retained. The transaction editor exposes its own month override. Old transactions without source provenance are not automatically relinked to an invoice.
 

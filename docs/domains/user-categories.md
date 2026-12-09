@@ -1,7 +1,7 @@
 # User Categories Domain - Implementation Guide
 
-> **Legacy document:** This domain was removed by ADR 009. Use
-> `docs/domains/tags-and-aggregations.md` for the current implementation.
+> **Legacy document:** This domain was removed by ADR 009, and the tags that
+> replaced it were removed by ADR 015. Kept for history.
 
 **Feature:** User-Defined Category Management with 2-Level Hierarchy
 **Domain:** `app/domains/categories/`

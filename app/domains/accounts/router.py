@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -145,14 +145,6 @@ def get_account_transactions_endpoint(
     movement_type: Optional[List[str]] = Query(
         None, description="Filter by movement type (income/expense)"
     ),
-    tag_ids: Optional[List[UUID]] = Query(None, description="Filter by tag IDs"),
-    exclude_tag_ids: Optional[List[UUID]] = Query(
-        None, description="Exclude transactions with these tags"
-    ),
-    tag_match: Literal["all", "any"] = Query("all"),
-    has_tags: Optional[bool] = Query(
-        None, description="false: only untagged transactions; true: only tagged ones"
-    ),
     source_ids: Optional[List[UUID]] = Query(
         None,
         description="Only transactions of these accounts or credit cards (the account's own id for its direct rows)",
@@ -210,10 +202,6 @@ def get_account_transactions_endpoint(
             date_from=date_from,
             date_to=date_to,
             movement_type=final_movement_type,
-            tag_ids=tag_ids,
-            exclude_tag_ids=exclude_tag_ids,
-            tag_match=tag_match,
-            has_tags=has_tags,
             source_ids=source_ids,
             description_contains=description_contains,
             amount_min=amount_min,

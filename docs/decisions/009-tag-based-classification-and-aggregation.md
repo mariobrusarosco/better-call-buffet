@@ -1,6 +1,7 @@
 # ADR 009: Tag-Based Classification and Aggregation Trees
 
-**Status:** Partially superseded by ADR 010 (dimensions and aggregation views removed)
+**Status:** Superseded by ADR 015 (tags removed). ADR 010 had already removed
+dimensions and aggregation views.
 **Date:** 2026-10-08
 **Supersedes:** ADR 007 - User-Defined Category System with 2-Level Hierarchy
 

@@ -18,7 +18,6 @@ def build_service(plan):
     service.repository = MagicMock()
     service.repository.get_plan_by_id.return_value = plan
     service.vendor_service = MagicMock()
-    service.tag_service = MagicMock()
     service.credit_card_service = MagicMock()
     return service
 
@@ -31,36 +30,20 @@ def build_plan():
         total_amount=3231.70,
         vendor_id=None,
         credit_card_id=None,
-        tags=[SimpleNamespace(id=uuid4())],
     )
 
 
 def test_update_plan_renames_and_keeps_everything_else():
     plan = build_plan()
     service = build_service(plan)
-    original_tags = plan.tags
 
     result = service.update_plan(
         plan.id, InstallmentPlanUpdate(name="  Winter clothes "), uuid4()
     )
 
     assert result.name == "Winter clothes"
-    assert result.tags is original_tags
     assert result.total_amount == 3231.70
     service.repository.update_plan.assert_called_once_with(plan)
-    service.tag_service.validate_tag_assignment.assert_not_called()
-
-
-def test_update_plan_with_null_tag_ids_clears_tags():
-    plan = build_plan()
-    service = build_service(plan)
-    service.tag_service.validate_tag_assignment.return_value = []
-    user_id = uuid4()
-
-    result = service.update_plan(plan.id, InstallmentPlanUpdate(tag_ids=None), user_id)
-
-    service.tag_service.validate_tag_assignment.assert_called_once_with([], user_id)
-    assert result.tags == []
 
 
 def test_update_plan_rejects_a_credit_card_the_user_does_not_own():
@@ -114,7 +97,6 @@ def test_create_plan_rejects_a_credit_card_the_user_does_not_own():
     service.credit_card_service.get_user_unique_credit_card_with_filters.return_value = (
         None
     )
-    service.tag_service.validate_tag_assignment.return_value = []
     plan_data = InstallmentPlanCreate(
         name="Clothes",
         total_amount=3231.70,

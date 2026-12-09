@@ -9,7 +9,6 @@ from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.domains.credit_cards.models import CreditCard
-from app.domains.tags.models import Tag
 from app.domains.transactions.constants import MovementType
 from app.domains.transactions.models import Transaction
 from app.domains.transactions.schemas import TransactionFilters
@@ -36,7 +35,6 @@ class TransactionRepository:
     def _transaction_load_options(self):
         return (
             joinedload(Transaction.account),
-            joinedload(Transaction.tags),
             joinedload(Transaction.credit_card).joinedload(CreditCard.account),
             joinedload(Transaction.vendor),
             joinedload(Transaction.subscription),
@@ -121,7 +119,7 @@ class TransactionRepository:
             self.db.commit()
             self.db.refresh(transaction)
 
-            # Reload with tag, account, card, vendor, and subscription relationships.
+            # Reload with account, card, vendor, and subscription relationships.
             transaction = (
                 self.db.query(Transaction)
                 .options(*self._transaction_load_options())
@@ -312,22 +310,6 @@ class TransactionRepository:
         # Content filters
         if filters.movement_type:
             query = query.filter(Transaction.movement_type.in_(filters.movement_type))
-        if filters.tag_ids:
-            predicates = [
-                Transaction.tags.any(Tag.id == tag_id) for tag_id in filters.tag_ids
-            ]
-            if filters.tag_match == "any":
-                query = query.filter(or_(*predicates))
-            else:
-                for predicate in predicates:
-                    query = query.filter(predicate)
-        if filters.exclude_tag_ids:
-            for tag_id in filters.exclude_tag_ids:
-                query = query.filter(~Transaction.tags.any(Tag.id == tag_id))
-        if filters.has_tags is not None:
-            query = query.filter(
-                Transaction.tags.any() if filters.has_tags else ~Transaction.tags.any()
-            )
         if filters.source_ids:
             query = query.filter(
                 or_(
@@ -405,7 +387,7 @@ class TransactionRepository:
         - ✅ Consistent filtering interface across domains
         - ✅ Type-safe filter validation
         - ✅ Embedded pagination handling
-        - ✅ Eager loads tag and display relationships
+        - ✅ Eager loads display relationships
         """
         # Base query for all user transactions with response relationships.
         query = (

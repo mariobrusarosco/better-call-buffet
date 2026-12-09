@@ -29,8 +29,6 @@ Analise a fatura fornecida e extraia as seguintes informações:
     ** Débitos/Compras: "expense" - valores positivos na fatura, compras, taxas e encargos
   * valor: "amount"
     * Remover o sinal do valor e manter precisão do valor.
-  * etiquetas: "tags"
-    ** Liste apenas fatos atômicos explícitos; use uma lista vazia se não houver
 
 **Informações Adicionais (se disponíveis):**
 - Próximo vencimento: valor e saldo atual
@@ -44,7 +42,6 @@ Analise a fatura fornecida e extraia as seguintes informações:
   * R$ 0,01 → "0.01"
 - Identifique datas de format consistente, de acordo com a linguagem: pt. Faça uma conversão para o formato ISO.
 - Ignore textos promocionais, avisos legais e publicidade
-- Se etiquetas não estiverem explícitas, retorne uma lista vazia
 """
     else:
         return """
@@ -75,8 +72,6 @@ Analyze the provided invoice and extract the following information:
   * movement_type
     ** Credits/Refunds: "income" - negative statement amounts, refunds, cashback
     ** Debits/Purchases: "expense" - positive statement amounts, purchases, fees
-  * tags
-    ** List only explicit atomic facts; use an empty list if none are explicit
 
 **Additional Information (if available):**
 - Next due: amount and current balance
@@ -90,5 +85,4 @@ Analyze the provided invoice and extract the following information:
   * $0.01 → "0.01"
 - Dates in consistent format. After identify the date, convert it to ISO format.
 - Ignore promotional text, legal notices, and advertisements
-- If tags are not explicit, return an empty list
 """

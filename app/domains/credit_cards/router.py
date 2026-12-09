@@ -492,11 +492,6 @@ def get_credit_card_transactions_endpoint(
     movement_type: Optional[List[str]] = Query(
         None, description="Filter by movement type (income/expense)"
     ),
-    tag_ids: Optional[List[UUID]] = Query(None, description="Filter by tag IDs"),
-    exclude_tag_ids: Optional[List[UUID]] = Query(
-        None, description="Exclude transactions with these tags"
-    ),
-    tag_match: Literal["all", "any"] = Query("all"),
     description_contains: Optional[str] = Query(
         None, description="Filter by description (partial match)"
     ),
@@ -535,7 +530,6 @@ def get_credit_card_transactions_endpoint(
     Enhanced filtering capabilities:
     - Date range (date_from, date_to)
     - Movement type (income/expense)
-    - Tags (all or any selected tag IDs)
     - Description (partial text match) - NEW!
     - Amount range (amount_min, amount_max) - NEW!
     - Payment status (is_paid) - NEW!
@@ -570,9 +564,6 @@ def get_credit_card_transactions_endpoint(
         invoice_id=invoice_id,
         date_to=date_to,
         movement_type=final_movement_type,
-        tag_ids=tag_ids,
-        exclude_tag_ids=exclude_tag_ids,
-        tag_match=tag_match,
         description_contains=description_contains,
         amount_min=amount_min,
         amount_max=amount_max,
