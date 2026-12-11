@@ -303,6 +303,7 @@ class TransactionBulkIn(CompetenceMonth):
     amount: float
     description: str
     movement_type: MovementType = MovementType.EXPENSE
+    vendor_id: Optional[UUID] = None
     category_id: Optional[UUID] = None
     # No person means Me
     person_id: Optional[UUID] = None
