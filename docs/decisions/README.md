@@ -38,6 +38,7 @@ Each ADR follows this format:
 - [DR-012: Net Worth Domain](012-net-worth-domain.md)
 - [DR-013: Bank-Agnostic Invoice Parsing](013-bank-agnostic-invoice-parsing.md)
 - [DR-014: User Settings Domain](014-user-settings-domain.md)
+- [DR-016: Suggesting Categories on Import](016-import-categorization.md)
 
 ## Process for creating new ADRs
 
