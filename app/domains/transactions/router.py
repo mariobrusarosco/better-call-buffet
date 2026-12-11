@@ -48,6 +48,15 @@ def get_user_transactions(
     amount_max: Optional[float] = Query(None, description="Filter by maximum amount"),
     # Status filters
     is_paid: Optional[bool] = Query(None, description="Filter by payment status"),
+    category_ids: Optional[List[UUID]] = Query(
+        None, description="Only these categories"
+    ),
+    uncategorized: Optional[bool] = Query(
+        None, description="true: also (or only) transactions with no category"
+    ),
+    person_ids: Optional[List[UUID]] = Query(
+        None, description="Only these people; Me also matches no person"
+    ),
     has_installment: Optional[bool] = Query(
         None,
         description="true: linked to an installment; false: not linked to any",
@@ -103,6 +112,9 @@ def get_user_transactions(
         amount_min=amount_min,
         amount_max=amount_max,
         is_paid=is_paid,
+        category_ids=category_ids,
+        uncategorized=uncategorized,
+        person_ids=person_ids,
         has_installment=has_installment,
         vendor_id=vendor_id,
         subscription_id=subscription_id,

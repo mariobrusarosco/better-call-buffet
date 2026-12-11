@@ -17,13 +17,14 @@ from app.db.connection_and_session import Base
 from app.domains.accounts.models import Account
 from app.domains.balance_points.models import BalancePoint
 from app.domains.brokers.models import Broker
+from app.domains.categories.models import Category, CategoryGroup, Person
 from app.domains.credit_cards.models import CreditCard
 from app.domains.installments.models import Installment, InstallmentPlan
 from app.domains.invoices.models import Invoice
 from app.domains.refresh_tokens.models import RefreshToken
 from app.domains.statements.models import Statement
 from app.domains.subscriptions.models import Subscription
-from app.domains.transactions.models import Transaction
+from app.domains.transactions.models import LegacyTransactionTag, Transaction
 from app.domains.users.models import User
 from app.domains.vendors.models import Vendor
 

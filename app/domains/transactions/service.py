@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.error_handlers import NotFoundError, ValidationError
 from app.core.logging_config import get_logger
 from app.domains.accounts.service import AccountService
+from app.domains.categories.service import CategoryService, category_fits
 from app.domains.credit_cards.schemas import CreditCardFilters
 from app.domains.credit_cards.service import CreditCardService
 from app.domains.invoices.repository import InvoiceRepository
@@ -42,6 +43,7 @@ class TransactionService:
         self.credit_card_service = CreditCardService(db)
         self.vendor_service = VendorService(db)
         self.subscription_service = SubscriptionService(db)
+        self.category_service = CategoryService(db)
 
     def create_transactions_bulk(
         self, transactions_data: List[Dict[str, Any]], user_id: UUID
@@ -109,6 +111,7 @@ class TransactionService:
 
                 # Validate vendor and subscription
                 self._validate_vendor_and_subscription(tx_dict, user_id)
+                self._check_classification(tx_dict, user_id)
 
                 # Calculate balance impact based on movement type
                 amount = float(tx_dict["amount"])
@@ -307,6 +310,7 @@ class TransactionService:
 
         # Validate vendor and subscription
         self._validate_vendor_and_subscription(transaction_data, user_id)
+        self._check_classification(transaction_data, user_id)
 
         # Calculate balance impact based on movement type
         amount = float(transaction_data["amount"])
@@ -669,6 +673,12 @@ class TransactionService:
 
         self._validate_update_references(update_data, user_id)
 
+        if self._touches_classification(update_data):
+            current_transaction = self.repository.get_by_id(transaction_id, user_id)
+            if not current_transaction:
+                raise HTTPException(status_code=404, detail="Transaction not found")
+            self._check_classification(update_data, user_id, current_transaction)
+
         if "account_id" in update_data or "credit_card_id" in update_data:
             current_transaction = self.repository.get_by_id(transaction_id, user_id)
             if not current_transaction:
@@ -707,9 +717,21 @@ class TransactionService:
                 for transaction in transactions:
                     self._validate_resulting_target(transaction, update_data)
 
-            updated_transactions = self.repository.bulk_update_transactions(
-                transactions, user_id, update_data
-            )
+            if self._touches_classification(update_data):
+                updated_transactions = []
+                for transaction in transactions:
+                    # Each row may keep or lose its category differently.
+                    row_data = dict(update_data)
+                    self._check_classification(row_data, user_id, transaction)
+                    updated_transactions.extend(
+                        self.repository.bulk_update_transactions(
+                            [transaction], user_id, row_data
+                        )
+                    )
+            else:
+                updated_transactions = self.repository.bulk_update_transactions(
+                    transactions, user_id, update_data
+                )
             response_transactions = [
                 TransactionResponse.model_validate(transaction)
                 for transaction in updated_transactions
@@ -725,6 +747,42 @@ class TransactionService:
             # those locks and guarantees that the business action changes nothing.
             self.db.rollback()
             raise
+
+    @staticmethod
+    def _touches_classification(update_data: Dict[str, Any]) -> bool:
+        return bool({"category_id", "person_id", "movement_type"} & set(update_data))
+
+    def _check_classification(
+        self,
+        data: Dict[str, Any],
+        user_id: UUID,
+        current: Optional[Transaction] = None,
+    ) -> None:
+        """Check the category and person a transaction ends up with.
+
+        When only the type changes and the current category no longer fits
+        it (an income category on what is now an expense), the category is
+        dropped and the transaction becomes uncategorized.
+        """
+        movement_type = data.get(
+            "movement_type", current.movement_type if current else None
+        )
+        if isinstance(movement_type, MovementType):
+            movement_type = movement_type.value
+        category_id = (
+            data.get("category_id")
+            if current is None or "category_id" in data
+            else None
+        )
+        if current is not None and "category_id" not in data and current.category_id:
+            category = self.category_service.repository.get_category(
+                current.category_id, user_id
+            )
+            if category and not category_fits(category.kind, movement_type):
+                data["category_id"] = None
+        self.category_service.check_transaction_classification(
+            user_id, movement_type, category_id, data.get("person_id")
+        )
 
     def _validate_update_references(
         self, update_data: Dict[str, Any], user_id: UUID

@@ -500,6 +500,15 @@ def get_credit_card_transactions_endpoint(
     amount_max: Optional[float] = Query(None, description="Filter by maximum amount"),
     # Status filters
     is_paid: Optional[bool] = Query(None, description="Filter by payment status"),
+    category_ids: Optional[List[UUID]] = Query(
+        None, description="Only these categories"
+    ),
+    uncategorized: Optional[bool] = Query(
+        None, description="true: also (or only) transactions with no category"
+    ),
+    person_ids: Optional[List[UUID]] = Query(
+        None, description="Only these people; Me also matches no person"
+    ),
     # Sorting options
     sort_by: Optional[str] = Query(
         "date", description="Sort field: date, amount, created_at"
@@ -568,6 +577,9 @@ def get_credit_card_transactions_endpoint(
         amount_min=amount_min,
         amount_max=amount_max,
         is_paid=is_paid,
+        category_ids=category_ids,
+        uncategorized=uncategorized,
+        person_ids=person_ids,
         sort_by=sort_by,
         sort_order=sort_order,
     )

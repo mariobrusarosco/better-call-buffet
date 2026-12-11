@@ -8,6 +8,7 @@ from sqlalchemy import cast as sql_cast
 from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session, joinedload
 
+from app.domains.categories.models import Person
 from app.domains.credit_cards.models import CreditCard
 from app.domains.transactions.constants import MovementType
 from app.domains.transactions.models import Transaction
@@ -343,6 +344,27 @@ class TransactionRepository:
             query = query.filter(Transaction.vendor_id == filters.vendor_id)
         if filters.subscription_id:
             query = query.filter(Transaction.subscription_id == filters.subscription_id)
+
+        # Category and person. Filtering by Me also matches transactions with
+        # no person, because no person means Me.
+        if filters.category_ids or filters.uncategorized:
+            conditions = []
+            if filters.category_ids:
+                conditions.append(Transaction.category_id.in_(filters.category_ids))
+            if filters.uncategorized:
+                conditions.append(Transaction.category_id.is_(None))
+            query = query.filter(or_(*conditions))
+        if filters.person_ids:
+            picks_me = (
+                self.db.query(Person.id)
+                .filter(Person.id.in_(filters.person_ids), Person.is_me.is_(True))
+                .first()
+                is not None
+            )
+            person_match = Transaction.person_id.in_(filters.person_ids)
+            if picks_me:
+                person_match = or_(person_match, Transaction.person_id.is_(None))
+            query = query.filter(person_match)
 
         return query
 

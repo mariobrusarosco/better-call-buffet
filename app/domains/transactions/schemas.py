@@ -60,6 +60,9 @@ class TransactionBase(CompetenceMonth):
     vendor_id: Optional[UUID] = None
     subscription_id: Optional[UUID] = None
     installment_id: Optional[UUID] = None
+    category_id: Optional[UUID] = None
+    # No person means Me
+    person_id: Optional[UUID] = None
 
     @field_validator("movement_type", mode="before")
     @classmethod
@@ -87,6 +90,8 @@ class TransactionUpdate(CompetenceMonth):
     vendor_id: Optional[UUID] = None
     subscription_id: Optional[UUID] = None
     installment_id: Optional[UUID] = None
+    category_id: Optional[UUID] = None
+    person_id: Optional[UUID] = None
 
     @field_validator("amount")
     @classmethod
@@ -227,6 +232,11 @@ class TransactionFilters(BaseModel):
     vendor_id: Optional[UUID] = None
     subscription_id: Optional[UUID] = None
 
+    # Classification filters. Me's id also matches transactions with no person.
+    category_ids: Optional[List[UUID]] = None
+    uncategorized: Optional[bool] = None
+    person_ids: Optional[List[UUID]] = None
+
     # Sorting options
     sort_by: Optional[str] = "date"  # date, amount, created_at
     sort_order: Optional[str] = "desc"  # desc (newest first) or asc
@@ -292,6 +302,9 @@ class TransactionBulkIn(CompetenceMonth):
     amount: float
     description: str
     movement_type: MovementType = MovementType.EXPENSE
+    category_id: Optional[UUID] = None
+    # No person means Me
+    person_id: Optional[UUID] = None
 
     @field_validator("movement_type", mode="before")
     @classmethod
