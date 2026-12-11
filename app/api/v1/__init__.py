@@ -11,6 +11,7 @@ from app.domains.forecast.router import router as forecast_router
 from app.domains.installments.router import router as installments_router
 from app.domains.investments.router import router as investments_router
 from app.domains.invoices.router import router as invoices_router
+from app.domains.net_worth.router import router as net_worth_router
 from app.domains.spending.router import router as spending_router
 from app.domains.statements.router import router as statements_router
 from app.domains.subscriptions.router import router as subscriptions_router
@@ -53,6 +54,7 @@ api_router.include_router(forecast_router, prefix="/forecast", tags=["forecast"]
 api_router.include_router(
     investments_router, prefix="/investments", tags=["investments"]
 )
+api_router.include_router(net_worth_router, prefix="/net_worth", tags=["net_worth"])
 api_router.include_router(
     data_transfer_router, prefix="/data_transfer", tags=["data_transfer"]
 )

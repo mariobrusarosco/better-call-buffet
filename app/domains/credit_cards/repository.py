@@ -12,7 +12,7 @@ Repository Pattern Benefits:
 from typing import List, Optional
 from uuid import UUID
 
-from sqlalchemy import asc, desc, extract
+from sqlalchemy import asc, desc
 from sqlalchemy.orm import Session
 
 from app.domains.accounts.models import Account
@@ -62,18 +62,13 @@ class CreditCardRepository:
             query = query.filter(CreditCard.brand.ilike(f"%{filters.card_brand}%"))
         if filters.name_contains:
             query = query.filter(CreditCard.name.ilike(f"%{filters.name_contains}%"))
-        if filters.due_date_month:
-            # Extract month from due_date and compare
-            query = query.filter(
-                extract("month", CreditCard.due_date) == filters.due_date_month
-            )
 
         return query
 
     def _apply_sorting(self, query, filters: CreditCardFilters):
         sort_fields = {
             "name": CreditCard.name,
-            "due_date": CreditCard.due_date,
+            "due_day": CreditCard.due_day,
             "created_at": CreditCard.created_at,
         }
 
@@ -92,3 +87,32 @@ class CreditCardRepository:
         self.db.commit()
         self.db.refresh(credit_card)
         return credit_card
+
+    def update_credit_card(
+        self, credit_card: CreditCard, update_data: dict
+    ) -> CreditCard:
+        """Apply a partial update to an existing credit card"""
+        for key, value in update_data.items():
+            setattr(credit_card, key, value)
+
+        self.db.commit()
+        self.db.refresh(credit_card)
+        return credit_card
+
+    def name_taken_in_account(
+        self,
+        name: str,
+        account_id: UUID,
+        broker_id: UUID,
+        exclude_id: Optional[UUID] = None,
+    ) -> bool:
+        """Mirrors the uix_name_broker_account unique constraint"""
+        query = self.db.query(CreditCard).filter(
+            CreditCard.name == name,
+            CreditCard.account_id == account_id,
+            CreditCard.broker_id == broker_id,
+        )
+        if exclude_id:
+            query = query.filter(CreditCard.id != exclude_id)
+
+        return query.first() is not None

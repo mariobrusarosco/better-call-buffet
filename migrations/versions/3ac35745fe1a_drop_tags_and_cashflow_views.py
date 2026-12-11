@@ -15,7 +15,7 @@ tags and transaction links, without icons, colours or order. Cashflow views
 and subscription and installment plan tags come back empty.
 
 Revision ID: 3ac35745fe1a
-Revises: 7e4c8a9b2011
+Revises: b3f1d2c4a5e6
 Create Date: 2026-12-09 00:18:33.275683
 
 """
@@ -26,7 +26,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "3ac35745fe1a"
-down_revision: Union[str, None] = "7e4c8a9b2011"
+down_revision: Union[str, None] = "b3f1d2c4a5e6"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

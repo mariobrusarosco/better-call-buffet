@@ -39,8 +39,8 @@ class BalancePointService:
       balance at the start of its day, and every transaction of the account
       counts on top of it.
     - Any later point is a closing: the balance observed at the end of its day
-      (for an investment, what the broker shows at month end). Transactions up
-      to that day are already inside it.
+      (what the bank or broker shows at month end). Transactions up to that
+      day are already inside it.
     """
 
     def __init__(self, db: Session):
@@ -87,18 +87,19 @@ class BalancePointService:
     def save_closing(
         self, account_id: UUID, user_id: UUID, closing_date: date, balance: Decimal
     ) -> BalancePoint:
-        """Record an investment account's balance at the end of a day. Saving
-        the same date again replaces the value. An account created without an
-        opening balance gets its first saved balance as the opening."""
+        """Record an account's balance at the end of a day. Saving the same
+        date again replaces the value. An account created without an opening
+        balance gets its first saved balance as the opening, unless that
+        balance already holds transactions (see _open_before_oldest_row)."""
         account = self.account_repository.get_by_id_and_user(account_id, user_id)
         if account is None:
             raise NotFoundError(
                 message="Account not found", error_code="ACCOUNT_NOT_FOUND"
             )
-        if account.type != AccountType.INVESTMENT.value:
+        if balance < 0 and account.type == AccountType.INVESTMENT.value:
             raise ValidationError(
-                message="Balances can only be recorded on investment accounts",
-                error_code="NOT_AN_INVESTMENT_ACCOUNT",
+                message="An investment's balance can't be negative",
+                error_code="NEGATIVE_INVESTMENT_BALANCE",
             )
         if closing_date > date.today():
             raise ValidationError(
@@ -112,8 +113,24 @@ class BalancePointService:
                 message=f"A balance can't be before the opening date ({opening.date})",
                 error_code="CLOSING_BEFORE_OPENING",
             )
+        if opening is None:
+            self._open_before_oldest_row(account_id, user_id, closing_date)
 
         return self.repository.upsert_balance_point(account_id, closing_date, balance)
+
+    def _open_before_oldest_row(
+        self, account_id: UUID, user_id: UUID, closing_date: date
+    ) -> None:
+        """Every transaction counts on top of an opening, so a balance that
+        already holds transactions can't be one: they would count twice. It
+        stays a closing, with a zero opening the day before the oldest row."""
+        oldest = self.transaction_repository.get_oldest_transaction_date(
+            account_id, user_id
+        )
+        if oldest is not None and oldest <= closing_date:
+            self.create_opening_balance_point(
+                account_id, oldest - ONE_DAY, Decimal("0.00"), commit=False
+            )
 
     def _points(
         self, account_id: UUID, user_id: UUID

@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.domains.accounts.schemas import AccountCreateIn, AccountType
+from app.domains.accounts.schemas import AccountCreateIn, AccountType, AccountUpdate
 from app.domains.accounts.service import AccountService
 
 
@@ -102,3 +102,48 @@ def test_opening_date_cannot_be_in_the_future():
             broker_id=uuid4(),
             opening_date=date.today() + timedelta(days=1),
         )
+
+
+def build_update_service(account, name_taken=False):
+    service = AccountService(MagicMock())
+    service.repository = MagicMock()
+    service.balance_point_service = MagicMock()
+    service.repository.get_by_id_and_user.return_value = account
+    service.repository.exists_by_name_and_user.return_value = name_taken
+    return service
+
+
+def test_update_account_applies_only_the_fields_sent():
+    account = SimpleNamespace(id=uuid4(), name="Checking")
+    service = build_update_service(account)
+
+    result = service.update_account(
+        account.id, AccountUpdate(description="Main"), uuid4()
+    )
+
+    service.repository.update.assert_called_once_with(account, {"description": "Main"})
+    assert result is account
+
+
+def test_update_account_returns_none_when_missing():
+    service = build_update_service(account=None)
+
+    assert service.update_account(uuid4(), AccountUpdate(name="New"), uuid4()) is None
+    service.repository.update.assert_not_called()
+
+
+def test_update_account_rejects_a_name_already_in_use():
+    account = SimpleNamespace(id=uuid4(), name="Checking")
+    service = build_update_service(account, name_taken=True)
+
+    with pytest.raises(ValueError):
+        service.update_account(account.id, AccountUpdate(name="Savings"), uuid4())
+
+    service.repository.update.assert_not_called()
+
+
+def test_account_update_does_not_accept_balance_currency_or_broker():
+    fields = AccountUpdate.model_fields
+    assert "balance" not in fields
+    assert "currency" not in fields
+    assert "broker_id" not in fields

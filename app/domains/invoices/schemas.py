@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.domains.invoices.constants import CategorySource, InvoiceRowKind
+
 # Import unified transaction schema from transactions domain
 from app.domains.transactions.schemas import TransactionData
 
@@ -20,6 +22,20 @@ class CreditCardNextDueInfo(BaseModel):
     balance: str
 
 
+# One invoice row with what the parser understood about it. Every extra field
+# is optional, so invoices stored before these fields existed still validate.
+class InvoiceTransactionData(TransactionData):
+    kind: Optional[InvoiceRowKind] = None
+    category: Optional[str] = None  # suggestion: a user tag name or a generic one
+    category_key: Optional[str] = None  # stable id: "food", "transport", ...
+    category_source: Optional[CategorySource] = None
+    installment_number: Optional[int] = Field(default=None, ge=1)
+    installment_total: Optional[int] = Field(default=None, ge=1)
+    card_last4: Optional[str] = None
+    invoice_row: Optional[int] = Field(default=None, ge=1)
+    source_page: Optional[int] = Field(default=None, ge=1)
+
+
 # Credit Card Raw Invoice (unified input/output)
 class CreditCardRawInvoice(BaseModel):
     total_due: str
@@ -27,7 +43,12 @@ class CreditCardRawInvoice(BaseModel):
     period: str
     min_payment: str
     installment_options: List[CreditCardInstallmentOption]
-    transactions: List[TransactionData]  # Use unified TransactionData
+    transactions: List[InvoiceTransactionData]
+    # Payments of previous invoices. Kept apart so they are never imported as
+    # spending or income: they move money from an account to the card.
+    payments: List[InvoiceTransactionData] = Field(default_factory=list)
+    opening_balance: Optional[str] = None
+    language: Optional[str] = None
     next_due_info: Optional[CreditCardNextDueInfo] = None
     import_audit: Optional[Dict[str, Any]] = None
 

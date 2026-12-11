@@ -19,7 +19,7 @@ docker compose exec web poetry run mypy app
 docker compose exec web poetry run flake8
 docker compose exec web alembic upgrade head
 docker compose exec web alembic revision --autogenerate -m "Description"
-docker compose exec web python scripts/seed_db.py
+docker compose exec web python scripts/seed_db.py --profile demo   # one user's sample data; --list, --reset
 ```
 
 Before committing: black, isort, mypy, flake8 and pytest must pass.

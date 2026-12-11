@@ -18,11 +18,12 @@ class BalancePoint(BaseModel):
 
 
 class BalancePointUpsertIn(BaseModel):
-    """Body for saving an investment account's balance on a date. Other fields
-    the frontend sends (snapshot_type, note) are ignored: there is nowhere to
-    store them."""
+    """Body for saving an account's balance on a date. Negative is valid here,
+    since a bank account can be overdrawn; the service rejects it on
+    investments. Other fields the frontend sends (snapshot_type, note) are
+    ignored: there is nowhere to store them."""
 
-    balance: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+    balance: Decimal = Field(max_digits=15, decimal_places=2)
 
 
 class BalancePointResponse(BaseModel):

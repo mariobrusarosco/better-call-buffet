@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -12,6 +12,7 @@ from app.domains.accounts.schemas import (
     Account,
     AccountCreateIn,
     AccountType,
+    AccountUpdate,
     AccountWithBalance,
 )
 from app.domains.accounts.service import AccountService
@@ -127,6 +128,25 @@ def get_account_endpoint(
     return account
 
 
+@router.patch("/{account_id}", response_model=AccountWithBalance)
+def update_account_endpoint(
+    account_id: UUID,
+    account_update: AccountUpdate,
+    db: Session = Depends(get_db_session),
+    current_user_id: UUID = Depends(get_current_user_id),
+):
+    """Update an account's name, description or active status"""
+    service = AccountService(db)
+    try:
+        account = service.update_account(account_id, account_update, current_user_id)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    return account
+
+
 @router.get("/{account_id}/transactions", response_model=TransactionListResponse)
 def get_account_transactions_endpoint(
     account_id: UUID,
@@ -141,6 +161,10 @@ def get_account_transactions_endpoint(
     ),
     date_to: Optional[datetime] = Query(
         None, description="Filter transactions to this date"
+    ),
+    card_date_basis: Literal["transaction", "competence"] = Query(
+        "transaction",
+        description="competence: credit card rows match the range by invoice month",
     ),
     movement_type: Optional[List[str]] = Query(
         None, description="Filter by movement type (income/expense)"
@@ -210,6 +234,7 @@ def get_account_transactions_endpoint(
             per_page=per_page,
             date_from=date_from,
             date_to=date_to,
+            card_date_basis=card_date_basis,
             movement_type=final_movement_type,
             source_ids=source_ids,
             description_contains=description_contains,

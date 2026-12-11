@@ -236,12 +236,11 @@ class TransactionService:
                 message="Invoice not found or does not belong to this card",
                 error_code="INVOICE_NOT_FOUND",
             )
-        audit = invoice.raw_invoice.get("import_audit") or {}
         rows = invoice.raw_invoice.get("transactions", [])
         row = data.get("invoice_row")
-        if audit.get("status") != "reconciled" or not row or not 1 <= row <= len(rows):
+        if not row or not 1 <= row <= len(rows):
             raise ValidationError(
-                message="Invoice must be completely parsed and reconciled before saving",
+                message="Invoice source row is missing or invalid",
                 error_code="INCOMPLETE_INVOICE",
             )
         data["competence_month"] = (

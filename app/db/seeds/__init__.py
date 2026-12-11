@@ -1,9 +1,8 @@
-"""
-Seeds package for database seeding.
-Import all seeders here to make them available for the main seeder.
-"""
+"""Seed data, grouped in profiles. Each profile owns one user and seeding only
+ever touches that user. Run it with scripts/seed_db.py."""
 
-from app.db.seeds.broker_seeder import seed_brokers
-from app.db.seeds.user_seeder import seed_users
+from app.db.seeds.base import SeedError
+from app.db.seeds.profiles import PROFILES
+from app.db.seeds.runner import SeedResult, seed_profile
 
-__all__ = ["seed_brokers", "seed_users"]
+__all__ = ["PROFILES", "SeedError", "SeedResult", "seed_profile"]

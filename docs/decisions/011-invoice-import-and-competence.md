@@ -1,6 +1,6 @@
 # Invoice imports, source dates, and competência
 
-Status: accepted, 2026-11-04.
+Status: competência retained; parser changes reverted at user request, 2026-11-08. Parsing is now described by [ADR 013](013-bank-agnostic-invoice-parsing.md).
 
 ## Problem
 
@@ -12,14 +12,12 @@ Keep three independent concepts: transaction `date` (source event), `competence_
 
 Card transaction reports can explicitly select event dates or competência. Existing cash/balance calculations remain based on event dates. Invoice membership, rather than a date window, identifies the source rows. Do not infer membership for historic transactions solely from matching merchant/date/amount: legitimate identical rows exist.
 
-Read every PDF page, fail explicitly on unreadable/image-only pages, and retain page coverage. Use deterministic extraction for recognized Nubank invoice layouts. For other layouts, send complete page-labelled text to the existing AI provider and require amount reconciliation; reject mismatches instead of storing an apparently successful import. No OCR is silently assumed.
-
-Verify opening balance + current debits - current credits - prior payments = declared total using Decimal. Keep prior-invoice payments outside new purchase rows. Validate row coverage and cardholder subtotals in the supported Nubank layout. Page count alone and valid JSON alone are insufficient completeness checks.
+The parser changes described in the original decision have been reverted. Invoice parsing uses the PDF extraction, AI methods, providers, prompts, and AI response models from `84b15b4`. There is no bank-specific parser, per-page extraction pipeline, source-coverage requirement, reconciliation-only import/save prerequisite, or invoice model override. The reporting-month and source-membership schema remains additive; no saved data was changed.
 
 Preserve explicit movement_type across the frontend/API boundary. Imported rows require it. Identify a source invoice by user/card/file SHA-256, and source transactions by invoice and row number. Repeat imports reuse the invoice and existing active rows; equal merchant/date/amount rows within a statement remain distinct.
 
 ## Tradeoffs
 
-A bank-specific parser needs maintained fixtures when the layout changes, but provides row-level evidence and avoids model omissions. Generic AI remains a fallback guarded by reconciliation, not a proof that every semantic detail was recovered. Unknown layouts or unreadable pages require review rather than partial success.
+The restored parser has its original behavior and limitations. It does not certify page coverage or reconcile the invoice total.
 
 Competência adds a second reporting axis and must be visible in the UI. Historical records fall back to their existing date; no guessed invoice association or destructive cleanup is performed.

@@ -39,14 +39,13 @@ class InvestmentRepository:
         self, account_ids: Sequence[UUID], user_id: UUID
     ) -> Dict[UUID, List[Movement]]:
         """Each account's transactions as (day, signed amount), counted like the
-        account balance: ignored and deleted transactions are skipped."""
+        account balance: deleted transactions are skipped."""
         rows = self.db.query(
             Transaction.account_id, func.date(Transaction.date), signed_amount()
         ).filter(
             Transaction.account_id.in_(account_ids),
             Transaction.user_id == user_id,
             Transaction.is_deleted.is_(False),
-            Transaction.ignored.is_(False),
         )
         movements: Dict[UUID, List[Movement]] = defaultdict(list)
         for account_id, day, amount in rows:

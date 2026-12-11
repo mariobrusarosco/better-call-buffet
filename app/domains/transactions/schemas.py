@@ -20,8 +20,6 @@ class CompetenceMonth(BaseModel):
 
 
 class TransactionData(BaseModel):
-    invoice_row: Optional[int] = Field(default=None, ge=1)
-    source_page: Optional[int] = Field(default=None, ge=1)
     date: str = Field(description="Transaction date in ISO format")
     description: str = Field(description="Complete transaction description")
     amount: str = Field(
@@ -207,6 +205,9 @@ class TransactionFilters(BaseModel):
 
     # Date range filters
     date_basis: Literal["transaction", "competence"] = "transaction"
+    # Applies date_basis to credit card rows only; account rows keep their date.
+    # Lets an account's list count its cards' purchases in their invoice month.
+    card_date_basis: Literal["transaction", "competence"] = "transaction"
     invoice_id: Optional[UUID] = None
     date_from: Optional[datetime] = None
     date_to: Optional[datetime] = None

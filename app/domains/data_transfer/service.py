@@ -199,7 +199,7 @@ class DataTransferService:
                 row["credit_card_brand"] = card.brand
                 row["credit_card_last_four"] = card.last_four_digits
                 row["credit_card_limit"] = card.credit_limit
-                row["credit_card_due_date"] = card.due_date
+                row["credit_card_due_date"] = card.due_day
 
             # Add transfer information
             if (

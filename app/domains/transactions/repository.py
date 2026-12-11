@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple, cast
 from uuid import UUID
 
-from sqlalchemy import Date, and_, asc, case
+from sqlalchemy import Date, DateTime, and_, asc, case
 from sqlalchemy import cast as sql_cast
 from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session, joinedload
@@ -182,7 +182,9 @@ class TransactionRepository:
             .options(*self._transaction_load_options())
             .filter(
                 and_(
-                    Transaction.account_id == account_id, Transaction.user_id == user_id
+                    Transaction.account_id == account_id,
+                    Transaction.user_id == user_id,
+                    Transaction.is_deleted.is_(False),
                 )
             )
         )
@@ -226,6 +228,7 @@ class TransactionRepository:
                 and_(
                     Transaction.user_id
                     == user_id,  # Always ensure user owns transactions
+                    Transaction.is_deleted.is_(False),
                     or_(
                         # Direct account transactions
                         Transaction.account_id == account_id,
@@ -297,11 +300,22 @@ class TransactionRepository:
         # Statement membership is independent of either reporting date.
         if filters.invoice_id:
             query = query.filter(Transaction.invoice_id == filters.invoice_id)
+        competence: Any = func.coalesce(
+            Transaction.competence_month,
+            sql_cast(func.date_trunc("month", Transaction.date), Date),
+        )
         filter_date: Any = Transaction.date
         if filters.date_basis == "competence":
-            filter_date = func.coalesce(
-                Transaction.competence_month,
-                sql_cast(func.date_trunc("month", Transaction.date), Date),
+            filter_date = competence
+        elif filters.card_date_basis == "competence":
+            # Card purchases count in their invoice month, as the cashflow
+            # card_spending does; account rows keep their own date.
+            filter_date = case(
+                (
+                    Transaction.credit_card_id.isnot(None),
+                    sql_cast(competence, DateTime),
+                ),
+                else_=Transaction.date,
             )
         if filters.date_from:
             query = query.filter(filter_date >= filters.date_from)
@@ -443,8 +457,6 @@ class TransactionRepository:
                     Transaction.date >= start_date,
                     Transaction.date <= end_date,
                     Transaction.is_deleted == False,
-                    Transaction.ignored
-                    == False,  # Exclude ignored transactions from balance
                 )
             )
             .order_by(Transaction.date.asc())
@@ -461,13 +473,13 @@ class TransactionRepository:
         """Signed total of an account's transactions dated on or after
         `date_from` and before `date_to`. Either bound may be omitted.
 
-        Ignored and deleted transactions never count toward a balance.
+        Deleted transactions never count toward a balance. Ignored ones do:
+        ignoring a row only keeps it out of cashflow.
         """
         query = self.db.query(func.sum(signed_amount())).filter(
             Transaction.account_id == account_id,
             Transaction.user_id == user_id,
             Transaction.is_deleted.is_(False),
-            Transaction.ignored.is_(False),
         )
         if date_from is not None:
             query = query.filter(Transaction.date >= date_from)
@@ -475,6 +487,21 @@ class TransactionRepository:
             query = query.filter(Transaction.date < date_to)
 
         return cast(Decimal, query.scalar() or Decimal("0.00"))
+
+    def get_oldest_transaction_date(
+        self, account_id: UUID, user_id: UUID
+    ) -> Optional[date]:
+        """The day of the account's oldest transaction that isn't deleted."""
+        oldest = (
+            self.db.query(func.min(Transaction.date))
+            .filter(
+                Transaction.account_id == account_id,
+                Transaction.user_id == user_id,
+                Transaction.is_deleted.is_(False),
+            )
+            .scalar()
+        )
+        return oldest.date() if oldest else None
 
     def get_transaction_count(self, account_id: UUID, user_id: UUID) -> int:
         return (

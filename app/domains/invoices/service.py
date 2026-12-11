@@ -5,7 +5,6 @@ import os
 import re
 import uuid
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
@@ -15,10 +14,11 @@ from app.core.ai.deprecated_client import DeprecatedAIClient
 from app.core.logging_config import get_logger
 from app.core.utils import safe_parse_date, safe_parse_float
 from app.domains.brokers.service import BrokersService
+from app.domains.categories.repository import CategoryRepository
 from app.domains.credit_cards.schemas import CreditCardFilters
 from app.domains.credit_cards.service import CreditCardService
 from app.domains.invoices.models import Invoice
-from app.domains.invoices.parsing import extract_pdf, parse_nubank, reconcile
+from app.domains.invoices.parsing import InvoiceParsingError, extract_pdf, parse_invoice
 from app.domains.invoices.repository import InvoiceRepository
 from app.domains.invoices.schemas import Invoice as InvoiceSchema
 from app.domains.invoices.schemas import (
@@ -382,21 +382,19 @@ class InvoiceService:
         filename: str,
         credit_card_id: UUID,
         user_id: UUID,
+        language: str = "auto",
     ) -> Invoice:
         """
-        🎯 Parse PDF invoice and create database record - NO TIMEOUT LIMITS!
+        Parse a PDF invoice from any bank and create its database record.
 
-        This replaces the Netlify function that was timing out. The process:
-        1. Extract text from PDF using PyPDF2 or similar
-        2. Send extracted text to OpenAI for structured parsing
-        3. Create invoice record with parsed data and transactions
+        1. Read the text of every page.
+        2. Parse it with the bank-agnostic rules (summary labels, dated rows,
+           sections). When the rows add up to the declared total, no AI call
+           is made.
+        3. Otherwise ask the AI and keep whichever parse explains the total.
+        4. Create the invoice; the frontend picks which rows to import.
 
-        Benefits over Netlify function:
-        - ✅ No 10-second timeout limit
-        - ✅ More memory and CPU available
-        - ✅ Direct database access
-        - ✅ Better error handling and logging
-        - ✅ Automatic transaction creation from invoice data
+        `language` is "pt", "en" or "auto" (detected from the text).
         """
         try:
             logger.info(
@@ -406,77 +404,43 @@ class InvoiceService:
                     "file_size": len(pdf_content),
                     "credit_card_id": str(credit_card_id),
                     "user_id": str(user_id),
+                    "language": language,
                 },
             )
 
-            # Step 1: Extract text from PDF
             document = await asyncio.to_thread(extract_pdf, pdf_content)
-            pdf_text = document.text
-
-            if not pdf_text.strip():
-                raise InvoiceRawInvoiceEmptyError(
-                    "Could not extract text from PDF. File may be corrupted or image-based."
-                )
-
+            parsed_data = await parse_invoice(
+                document,
+                language=language,
+                categories=self._user_category_names(user_id),
+                ai_parser=self._parse_with_ai_client if self.ai_client else None,
+            )
+            audit = parsed_data.get("import_audit", {})
             logger.info(
-                f"PDF text extracted successfully",
+                "Invoice parsed",
                 extra={
-                    "text_length": len(pdf_text),
                     "filename": filename,
+                    "method": audit.get("method"),
+                    "language": audit.get("language"),
+                    "status": audit.get("status"),
+                    "transactions_count": len(parsed_data["transactions"]),
+                    "payments_count": len(parsed_data["payments"]),
                 },
             )
 
-            # Step 2: Parse with AI client
-            parsed_data = parse_nubank(document)
-            if parsed_data is None:
-                parsed_data = await self._parse_with_ai_client(
-                    document.labelled_text, filename
-                )
-                audit = reconcile(
-                    parsed_data,
-                    parsed_data.pop("opening_balance", "0.00"),
-                    parsed_data.pop("payments_total", "0.00"),
-                )
-                parsed_data["import_audit"] = dict(
-                    method="ai",
-                    page_count=len(document.pages),
-                    processed_pages=list(range(1, len(document.pages) + 1)),
-                    transaction_count=len(parsed_data["transactions"]),
-                    status="reconciled",
-                    **audit,
-                )
-                for index, transaction in enumerate(parsed_data["transactions"], 1):
-                    transaction["invoice_row"] = index
-
-            logger.info(
-                f"AI parsing completed",
-                extra={
-                    "filename": filename,
-                    "transactions_count": len(parsed_data.get("transactions", [])),
-                },
+            # The file's hash makes a re-upload of the same PDF return the
+            # invoice it already created, so its rows aren't imported twice.
+            invoice_in = InvoiceIn(
+                credit_card_id=credit_card_id,
+                raw_invoice=parsed_data,
+                source_hash=hashlib.sha256(pdf_content).hexdigest(),
             )
-
-            # Step 3: Create invoice record with parsed data
-            invoice_in = InvoiceIn.model_validate(
-                dict(
-                    credit_card_id=credit_card_id,
-                    raw_invoice=parsed_data,
-                    source_hash=hashlib.sha256(pdf_content).hexdigest(),
-                )
-            )
-
-            # Use existing create_invoice method (which also creates transactions)
             invoice = self.create_invoice(invoice_in, user_id)
 
             logger.info(
-                f"PDF parsing and invoice creation completed successfully",
-                extra={
-                    "invoice_id": str(invoice.id),
-                    "filename": filename,
-                    "processing_time": "completed",
-                },
+                "PDF parsing and invoice creation completed successfully",
+                extra={"invoice_id": str(invoice.id), "filename": filename},
             )
-
             return invoice
 
         except (
@@ -485,6 +449,12 @@ class InvoiceService:
             InvoiceBrokerNotFoundError,
         ):
             raise  # Re-raise known invoice errors
+        except InvoiceParsingError as e:
+            logger.warning(
+                f"Invoice could not be parsed: {str(e)}",
+                extra={"filename": filename, "credit_card_id": str(credit_card_id)},
+            )
+            raise InvoiceTransactionProcessingError(str(e)) from e
         except Exception as e:
             logger.error(
                 f"PDF parsing failed: {str(e)}",
@@ -497,65 +467,34 @@ class InvoiceService:
             )
             raise InvoiceTransactionProcessingError(f"PDF parsing failed: {str(e)}")
 
-    async def _extract_pdf_text(self, pdf_content: bytes) -> str:
-        document = await asyncio.to_thread(extract_pdf, pdf_content)
-        return document.text
-
-    async def _parse_with_ai_client(self, pdf_text: str, filename: str) -> Dict:
-        """Parse extracted PDF text using AI client (supports OpenAI, Ollama, etc.)"""
-        if not self.ai_client:
-            raise InvoiceRawInvoiceEmptyError("AI client not configured")
-
-        try:
-            # Use AI client specialized method for CREDIT CARD INVOICES ONLY
-            response = await self.ai_client.parse_credit_card_invoice(
-                text=pdf_text, language="pt"
+    def _user_category_names(self, user_id: UUID) -> List[str]:
+        """The user's category names, offered to the parser as suggestions."""
+        return [
+            category.name
+            for category in CategoryRepository(self.repository.db).list_categories(
+                user_id
             )
+        ]
 
-            if not response.success:
-                error_msg = response.error or "Unknown AI processing error"
-                logger.error(f"AI parsing failed: {error_msg}")
-                raise InvoiceTransactionProcessingError(
-                    f"AI processing failed: {error_msg}"
-                )
-
-            if not response.data:
-                raise InvoiceRawInvoiceEmptyError("AI returned empty response")
-
-            # Use FinancialData directly - convert nested objects to dicts for Pydantic validation
-            financial_data = response.data
-
-            # Build CreditCardRawInvoice compatible dict
-            parsed_data = {
-                "opening_balance": financial_data.opening_balance or "0.00",
-                "payments_total": str(
-                    sum(
-                        (Decimal(tx.amount) for tx in financial_data.payments),
-                        Decimal(0),
-                    )
-                ),
-                "total_due": financial_data.total_due,
-                "due_date": financial_data.due_date,
-                "period": financial_data.period,
-                "min_payment": financial_data.min_payment,
-                "installment_options": [
-                    opt.model_dump() for opt in financial_data.installment_options
-                ],  # Convert Pydantic objects to dicts
-                "transactions": [
-                    tx.model_dump() for tx in financial_data.transactions
-                ],  # Convert Pydantic objects to dicts - preserves all fields including movement_type!
-                "next_due_info": (
-                    financial_data.next_due_info.model_dump()
-                    if financial_data.next_due_info
-                    else None
-                ),
-            }
-
-            return parsed_data
-
-        except Exception as e:
-            logger.error(f"AI parsing failed: {str(e)}")
-            raise InvoiceTransactionProcessingError(f"AI processing failed: {str(e)}")
+    async def _parse_with_ai_client(
+        self, text: str, language: str, categories: List[str]
+    ) -> Dict[str, Any]:
+        """Ask the AI client to read the invoice. Used when the rules cannot."""
+        if not self.ai_client:
+            raise InvoiceParsingError("AI client not configured")
+        response = await self.ai_client.parse_credit_card_invoice(
+            text=text,
+            language=language,
+            categories=categories,
+            temperature=0.0,
+        )
+        if not response.success:
+            raise InvoiceParsingError(
+                f"AI processing failed: {response.error or 'unknown error'}"
+            )
+        if response.invoice is None:
+            raise InvoiceParsingError("AI returned an empty response")
+        return response.invoice.model_dump(mode="json")
 
     def delete_invoice(self, invoice_id: UUID, user_id: UUID) -> bool:
         """

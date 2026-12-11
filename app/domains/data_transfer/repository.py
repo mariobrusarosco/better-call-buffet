@@ -265,7 +265,7 @@ class DataTransferRepository:
         brand: Optional[str] = None,
         last_four_digits: Optional[str] = None,
         credit_limit: Optional[Decimal] = None,
-        due_date: Optional[int] = None,
+        due_day: Optional[int] = None,
     ) -> CreditCard:
         """
         Find existing credit card or create new one.
@@ -278,7 +278,7 @@ class DataTransferRepository:
             brand: Card brand (Visa, Mastercard, etc.)
             last_four_digits: Last 4 digits of card
             credit_limit: Credit limit
-            due_date: Monthly due date (1-31)
+            due_day: Day of the month the invoice is due (1-31)
 
         Returns:
             CreditCard instance (existing or new)
@@ -307,7 +307,7 @@ class DataTransferRepository:
             name=name,
             brand=brand or "",
             last_four_digits=last_four_digits or "",
-            due_date=due_date,
+            due_day=due_day,
             credit_limit=credit_limit or Decimal("0"),
             current_balance=Decimal("0"),
             available_credit=credit_limit or Decimal("0"),
