@@ -42,15 +42,22 @@ class AccountCreateIn(AccountBase):
         return value
 
 
-# Schema for updating an account
-class AccountUpdateIn(BaseModel):
-    name: Optional[str] = None
+# Schema for updating an account. Only descriptive fields are editable: the
+# balance comes from balance points, and changing currency or broker would leave
+# existing transactions and credit cards inconsistent.
+class AccountUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1)
+    # null clears the description
     description: Optional[str] = None
-    type: Optional[AccountType] = None
-    balance: Optional[float] = None
-    currency: Optional[str] = None
-    broker_id: Optional[UUID] = None
     is_active: Optional[bool] = None
+
+    @field_validator("name", "is_active")
+    @classmethod
+    def reject_null(cls, value):
+        # These columns are NOT NULL: they can be omitted, but not cleared
+        if value is None:
+            raise ValueError("can't be null")
+        return value
 
 
 # Internal schema for database operations

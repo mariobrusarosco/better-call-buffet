@@ -12,6 +12,7 @@ from app.domains.statements.ai_prompts import get_bank_statement_prompt
 from ..base import BaseAIProvider
 from ..models.requests import FinancialParsingRequest
 from ..models.responses import (
+    CreditCardInvoiceData,
     FinancialData,
     FinancialParsingResponse,
     InstallmentOption,
@@ -38,7 +39,7 @@ class OllamaProvider(BaseAIProvider):
         """Parse financial documents using Ollama"""
         try:
             # Truncate text to fit context
-            text = request.text if request.document_type == "invoice" else request.text[: request.max_text_length]
+            text = request.text[: request.max_text_length]
 
             # Get appropriate prompt from domain-specific modules
             if request.document_type == "invoice":
@@ -127,6 +128,63 @@ class OllamaProvider(BaseAIProvider):
                 model=request.model or self.default_model,
                 success=False,
                 error=f"Financial parsing failed: {str(e)}",
+            )
+
+    async def parse_credit_card_invoice(
+        self, request: FinancialParsingRequest
+    ) -> FinancialParsingResponse:
+        """Parse a credit card invoice, constraining the answer to its schema."""
+        model = request.model or self.default_model
+        try:
+            payload = {
+                "model": model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": get_credit_card_invoice_prompt(
+                            language=request.language, categories=request.categories
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": "Analyze this credit card invoice:\n\n"
+                        + request.text[: request.max_text_length],
+                    },
+                ],
+                "stream": False,
+                # Ollama structured outputs: the reply must match this schema.
+                "format": CreditCardInvoiceData.model_json_schema(),
+                "options": {"temperature": request.temperature},
+            }
+            if request.max_tokens:
+                payload["options"]["num_predict"] = request.max_tokens
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                response = await client.post(f"{self.base_url}/api/chat", json=payload)
+                response.raise_for_status()
+            content = response.json().get("message", {}).get("content", "")
+            invoice = CreditCardInvoiceData.model_validate_json(content)
+            return FinancialParsingResponse(
+                provider=self.provider_name,
+                model=model,
+                success=True,
+                data=FinancialData(
+                    period=invoice.period,
+                    total_due=invoice.total_due,
+                    due_date=invoice.due_date,
+                    min_payment=invoice.min_payment,
+                    installment_options=invoice.installment_options,
+                    next_due_info=invoice.next_due_info,
+                    transactions=invoice.transactions,
+                ),
+                invoice=invoice,
+                raw_response=content,
+            )
+        except Exception as e:
+            return FinancialParsingResponse(
+                provider=self.provider_name,
+                model=model,
+                success=False,
+                error=f"Credit card invoice parsing failed: {str(e)}",
             )
 
     def _parse_financial_data(self, data: Dict[str, Any]) -> FinancialData:

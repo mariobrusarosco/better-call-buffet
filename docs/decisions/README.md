@@ -35,6 +35,9 @@ Each ADR follows this format:
 - [DR-000: Decision Template](000-decision-template.md)
 - [DR-005: Logging Configuration](005-logging-configuration.md)
 - [DR-006: Database Seeding Strategy](006-database-seeding-strategy.md)
+- [DR-012: Net Worth Domain](012-net-worth-domain.md)
+- [DR-013: Bank-Agnostic Invoice Parsing](013-bank-agnostic-invoice-parsing.md)
+- [DR-014: User Settings Domain](014-user-settings-domain.md)
 
 ## Process for creating new ADRs
 

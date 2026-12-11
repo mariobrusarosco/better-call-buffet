@@ -127,3 +127,20 @@ class Transaction(Base):
     # from_account = relationship("Account", foreign_keys="Transaction.from_account_id")
     # to_account = relationship("Account", foreign_keys="Transaction.to_account_id")
     # related_transaction = relationship("Transaction", remote_side="Transaction.id")
+
+
+class LegacyTransactionTag(Base):
+    """A tag name a transaction had before tags were removed (ADR 015).
+
+    Kept for the one-time mapping of old tags to categories and people. The
+    table is dropped once that mapping is done.
+    """
+
+    __tablename__ = "legacy_transaction_tags"
+
+    transaction_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    tag_name = Column(String(100), primary_key=True)

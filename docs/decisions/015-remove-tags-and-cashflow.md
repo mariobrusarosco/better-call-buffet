@@ -35,6 +35,9 @@ Removed from the API:
 Removed from the database by migration `3ac35745fe1a`: `tags`,
 `transaction_tags`, `subscription_tags`, `installment_plan_tags`,
 `cashflow_views`, `cashflow_view_groups` and `cashflow_view_group_tags`.
+Before dropping them, the migration copies each transaction's tag names into
+`legacy_transaction_tags`, so the old tags can be mapped once to categories
+and people. That table is dropped when the mapping is done.
 
 ## Alternatives
 
@@ -45,9 +48,12 @@ Removed from the database by migration `3ac35745fe1a`: `tags`,
 
 ## Consequences
 
-- Running the migration deletes all tag and cashflow view data. The downgrade
-  recreates the tables empty; the rows cannot be restored. Back up those tables
-  first if the data might be needed.
+- Running the migration deletes all tag and cashflow view data, except each
+  transaction's tag names, which stay in `legacy_transaction_tags`.
+  Subscription and installment plan tags are not kept. The downgrade recreates
+  the tables and puts the saved tag names back, without icons, colours or
+  order; cashflow views and subscription and installment plan tags come back
+  empty. Back up those tables first if that data might be needed.
 - Clients that still send `tag_ids` or the removed filters are not rejected:
   request bodies ignore unknown fields and FastAPI ignores unknown query
   parameters.

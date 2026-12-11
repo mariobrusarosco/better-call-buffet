@@ -25,10 +25,13 @@ from app.domains.credit_cards.schemas import (
     CreditCardListMeta,
     CreditCardListResponse,
     CreditCardResponse,
+    CreditCardUpdate,
 )
 from app.domains.credit_cards.service import (
     AccountAccessDeniedError,
     AccountNotFoundError,
+    CreditCardNameConflictError,
+    CreditCardNotFoundError,
     CreditCardService,
 )
 from app.domains.invoices.schemas import (
@@ -39,6 +42,7 @@ from app.domains.invoices.schemas import (
     InvoiceListResponse,
     PaginationMeta,
 )
+from app.domains.invoices.constants import InvoiceLanguage
 from app.domains.invoices.service import (
     InvoiceService,
     InvoiceTransactionProcessingError,
@@ -100,11 +104,8 @@ def get_credit_cards_endpoint(
     name_contains: Optional[str] = Query(
         None, description="Filter by name (partial match)"
     ),
-    due_date_month: Optional[int] = Query(
-        None, description="Filter by due date month (1-12)"
-    ),
     sort_by: Optional[str] = Query(
-        "name", description="Sort field: name, balance, due_date, created_at"
+        "name", description="Sort field: name, due_day, created_at"
     ),
     sort_order: Optional[str] = Query("asc", description="Sort order: asc, desc"),
     # Dependencies
@@ -121,7 +122,7 @@ def get_credit_cards_endpoint(
     - GET /credit_cards?account_id=uuid → Cards for specific account
     - GET /credit_cards?account_id=uuid&is_active=true → Active cards only
     - GET /credit_cards?account_id=uuid&card_brand=visa → Visa cards
-    - GET /credit_cards?account_id=uuid&sort_by=due_date&sort_order=desc → Sorted
+    - GET /credit_cards?account_id=uuid&sort_by=due_day&sort_order=desc → Sorted
 
     Benefits:
     - ✅ Single filtering method handles all scenarios
@@ -136,7 +137,6 @@ def get_credit_cards_endpoint(
             account_id=account_id,
             card_brand=card_brand,
             name_contains=name_contains,
-            due_date_month=due_date_month,
             sort_by=sort_by,
             sort_order=sort_order,
         )
@@ -183,6 +183,33 @@ def create_credit_card(
 
     except Exception as e:
         logger.error(f"❌ Unexpected error creating credit card: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.patch("/{credit_card_id}", response_model=CreditCardResponse)
+def update_credit_card(
+    credit_card_id: UUID,
+    credit_card_update: CreditCardUpdate,
+    db: Session = Depends(get_db_session),
+    current_user_id: UUID = Depends(get_current_user_id),
+):
+    """Update a credit card's details. Only the fields sent are changed."""
+    try:
+        service = CreditCardService(db)
+        result = service.update_credit_card(
+            credit_card_id, credit_card_update, current_user_id
+        )
+
+        return CreditCardResponse.model_validate(result)
+
+    except CreditCardNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    except CreditCardNameConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+    except Exception as e:
+        logger.error(f"❌ Unexpected error updating credit card {credit_card_id}: {e}")
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
@@ -244,6 +271,10 @@ def create_invoice(
 async def parse_credit_card_invoice_pdf_endpoint(
     file: UploadFile = File(...),
     credit_card_id: UUID = Path(..., description="The ID of the credit card"),
+    language: InvoiceLanguage = Query(
+        "auto",
+        description="Invoice language: 'pt', 'en', or 'auto' to detect it",
+    ),
     db: Session = Depends(get_db_session),
     user_id: UUID = Depends(get_current_user_id),
     ai_client: DeprecatedAIClient = Depends(get_deprecated_ai_client),
@@ -297,6 +328,7 @@ async def parse_credit_card_invoice_pdf_endpoint(
             filename=file.filename,
             credit_card_id=credit_card_id,
             user_id=user_id,
+            language=language,
         )
 
         logger.info(

@@ -4,12 +4,18 @@ Tags and the cashflow views built on them are removed from the app (ADR 015),
 so their tables are dropped and the rows in them are deleted. Tables that
 reference others are dropped first.
 
-The downgrade recreates the tables empty, as revisions c1a9f34d2e10,
-aa6c7cf01e3d, 33615cbf92fd and e12fa96c9760 left them; the deleted rows
-cannot be restored.
+Before the drop, each transaction's tag names are copied into
+legacy_transaction_tags, so the old tags can be mapped once to categories and
+people. That table is dropped when the mapping is done. Subscription and
+installment plan tags are not kept.
+
+The downgrade recreates the tables as revisions c1a9f34d2e10, aa6c7cf01e3d,
+33615cbf92fd and e12fa96c9760 left them, and puts the saved tag names back as
+tags and transaction links, without icons, colours or order. Cashflow views
+and subscription and installment plan tags come back empty.
 
 Revision ID: 3ac35745fe1a
-Revises: 7e4c8a9b2011
+Revises: b3f1d2c4a5e6
 Create Date: 2026-12-09 00:18:33.275683
 
 """
@@ -20,12 +26,31 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "3ac35745fe1a"
-down_revision: Union[str, None] = "7e4c8a9b2011"
+down_revision: Union[str, None] = "b3f1d2c4a5e6"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    # Saved for the one-time mapping of old tags (see the docstring).
+    op.create_table(
+        "legacy_transaction_tags",
+        sa.Column("transaction_id", sa.UUID(), nullable=False),
+        sa.Column("tag_name", sa.String(length=100), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["transaction_id"], ["transactions.id"], ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("transaction_id", "tag_name"),
+    )
+    op.execute(
+        """
+        INSERT INTO legacy_transaction_tags (transaction_id, tag_name)
+        SELECT DISTINCT tt.transaction_id, t.name
+        FROM transaction_tags tt
+        JOIN tags t ON t.id = tt.tag_id
+        """
+    )
+
     op.drop_index(
         "ix_cashflow_view_group_tags_tag_group", table_name="cashflow_view_group_tags"
     )
@@ -198,3 +223,29 @@ def downgrade() -> None:
         ["tag_id", "group_id"],
         unique=False,
     )
+
+    # Put the saved tag names back. Normalized names follow the old
+    # strip().casefold() rule as closely as SQL allows.
+    op.execute(
+        """
+        INSERT INTO tags (
+            id, user_id, name, normalized_name, display_order, is_active,
+            created_at, updated_at
+        )
+        SELECT gen_random_uuid(), tr.user_id, l.tag_name,
+               lower(btrim(l.tag_name)), 0, true, now(), now()
+        FROM legacy_transaction_tags l
+        JOIN transactions tr ON tr.id = l.transaction_id
+        GROUP BY tr.user_id, l.tag_name
+        """
+    )
+    op.execute(
+        """
+        INSERT INTO transaction_tags (transaction_id, tag_id, created_at)
+        SELECT l.transaction_id, t.id, now()
+        FROM legacy_transaction_tags l
+        JOIN transactions tr ON tr.id = l.transaction_id
+        JOIN tags t ON t.user_id = tr.user_id AND t.name = l.tag_name
+        """
+    )
+    op.drop_table("legacy_transaction_tags")

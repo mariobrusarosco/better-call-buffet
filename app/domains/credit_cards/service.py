@@ -6,7 +6,11 @@ from sqlalchemy.orm import Session
 from app.domains.accounts.models import Account
 from app.domains.credit_cards.models import CreditCard
 from app.domains.credit_cards.repository import CreditCardRepository
-from app.domains.credit_cards.schemas import CreditCardFilters, CreditCardIn
+from app.domains.credit_cards.schemas import (
+    CreditCardFilters,
+    CreditCardIn,
+    CreditCardUpdate,
+)
 
 
 class AccountNotFoundError(Exception):
@@ -22,6 +26,10 @@ class CreditCardNotFoundError(Exception):
 
 
 class CreditCardAccessDeniedError(Exception):
+    pass
+
+
+class CreditCardNameConflictError(Exception):
     pass
 
 
@@ -81,3 +89,31 @@ class CreditCardService:
         self.db.refresh(credit_card)
 
         return credit_card
+
+    def update_credit_card(
+        self, credit_card_id: UUID, update_data: CreditCardUpdate, user_id: UUID
+    ) -> CreditCard:
+        credit_card = self.repository.get_user_unique_credit_card_with_filters(
+            user_id, CreditCardFilters(credit_card_id=credit_card_id)
+        )
+        if not credit_card:
+            raise CreditCardNotFoundError(f"Credit card {credit_card_id} not found")
+
+        changes = update_data.model_dump(exclude_unset=True)
+
+        new_name = changes.get("name")
+        if (
+            new_name
+            and new_name != credit_card.name
+            and self.repository.name_taken_in_account(
+                new_name,
+                credit_card.account_id,
+                credit_card.broker_id,
+                exclude_id=credit_card.id,
+            )
+        ):
+            raise CreditCardNameConflictError(
+                f"A credit card named '{new_name}' already exists in this account"
+            )
+
+        return self.repository.update_credit_card(credit_card, changes)

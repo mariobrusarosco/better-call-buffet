@@ -3,7 +3,7 @@
 Keep this module for existing bank statement and credit card invoice parsing
 flows while newer AI client implementations evolve separately.
 """
-from typing import Dict, Any, Optional, Union
+from typing import Dict, Any, List, Optional, Union
 import structlog
 
 from .base import BaseAIProvider
@@ -13,6 +13,10 @@ from .models.responses import FinancialParsingResponse
 
 
 logger = structlog.get_logger(__name__)
+
+# Multi-page invoices run well past the default 12k characters; a truncated
+# invoice silently loses its last pages. ~200k characters fit current models.
+INVOICE_MAX_TEXT_LENGTH = 200_000
 
 
 class DeprecatedAIClient:
@@ -94,21 +98,26 @@ class DeprecatedAIClient:
         text: str,
         language: str = "pt",
         model: Optional[str] = None,
-        temperature: float = 0.3
+        temperature: float = 0.3,
+        categories: Optional[List[str]] = None,
+        max_text_length: int = INVOICE_MAX_TEXT_LENGTH,
     ) -> FinancialParsingResponse:
         """
         Parse CREDIT CARD INVOICE into structured data.
-        
+
         ONLY for credit card invoices - NOT for bank statements.
+        `categories` are the user's own category names, offered as suggestions.
         """
-        
+
         request = FinancialParsingRequest(
             provider=self.provider_name,
             model=model or self.config.get("model"),
             temperature=temperature,
             text=text,
             document_type="invoice",  # Hardcoded for invoices
-            language=language
+            language=language,
+            categories=categories or [],
+            max_text_length=max_text_length,
         )
         
         try:

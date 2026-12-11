@@ -136,10 +136,17 @@ class OpenAIProvider(BaseAIProvider):
             from ..models.responses import CreditCardInvoiceData, FinancialData
             
             # Truncate text to fit context
-            text = request.text
-            
+            text = request.text[:request.max_text_length]
+            if len(text) < len(request.text):
+                logger.warning(
+                    f"Invoice text truncated from {len(request.text)} "
+                    f"to {len(text)} characters"
+                )
+
             # Get credit card invoice specific prompt
-            system_prompt = get_credit_card_invoice_prompt(language=request.language)
+            system_prompt = get_credit_card_invoice_prompt(
+                language=request.language, categories=request.categories
+            )
             
             # Use OpenAI structured outputs with .parse() method
             client = self._get_client()
@@ -181,8 +188,7 @@ class OpenAIProvider(BaseAIProvider):
                 installment_options=invoice.installment_options,
                 next_due_info=invoice.next_due_info,
                 # Bank statement fields (empty for credit cards)
-                opening_balance=invoice.opening_balance,
-                payments=invoice.payments,
+                opening_balance="",
                 closing_balance="",
                 # Common fields
                 transactions=invoice.transactions
@@ -195,9 +201,10 @@ class OpenAIProvider(BaseAIProvider):
                 model=model_to_use,
                 success=True,
                 data=financial_data,
+                invoice=invoice,
                 raw_response=parsed_message.content or ""
             )
-                
+
         except Exception as e:
             logger.error(f"Credit card invoice parsing failed: {str(e)}")
             return FinancialParsingResponse(

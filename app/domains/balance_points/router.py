@@ -59,10 +59,10 @@ def save_balance_point(
     db: Session = Depends(get_db_session),
 ):
     """
-    Save an investment account's balance at the end of `point_date` (for a
-    monthly balance, the last day of the month). Saving the same date again
-    replaces the value. On an account without an opening balance, the first
-    one saved becomes the opening.
+    Save an account's balance at the end of `point_date` (for a monthly
+    balance, the last day of the month). Saving the same date again replaces
+    the value. On an account without an opening balance, the first one saved
+    becomes the opening, unless transactions already exist up to that day.
     """
     service = BalancePointService(db)
     return service.save_closing(

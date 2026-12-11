@@ -3,88 +3,90 @@ from typing import Dict, List, Optional, Any
 from pydantic import BaseModel, Field
 
 # Import transaction schema from transactions domain
+from app.domains.invoices.constants import InvoiceRowKind
 from app.domains.transactions.schemas import TransactionData
 
 
 class AIResponse(BaseModel, ABC):
     """Base class for all AI responses"""
-
     provider: str = Field(description="AI provider used")
     model: str = Field(description="Model used for generation")
     success: bool = Field(description="Whether the request was successful")
     error: Optional[str] = Field(default=None, description="Error message if failed")
 
 
+
+
+
+
 # ============================================================================
 # CREDIT CARD INVOICE MODELS (Credit card specific)
 # ============================================================================
 
-
 class InstallmentOption(BaseModel):
     """Credit card installment option"""
-
     months: int = Field(description="Number of months")
     total: str = Field(description="Total amount for installment")
 
 
 class NextDueInfo(BaseModel):
     """Next payment due information for credit cards"""
-
     amount: str = Field(description="Next payment amount")
     balance: str = Field(description="Current balance")
 
 
+class InvoiceRowSuggestion(TransactionData):
+    """One invoice row as the AI reads it. The parser re-checks every field."""
+    kind: InvoiceRowKind = Field(
+        description="purchase | refund | cashback | payment | fee | interest | tax | credit"
+    )
+    category: Optional[str] = Field(
+        default=None,
+        description="Suggested category, preferably one of the user's categories",
+    )
+    installment_number: Optional[int] = Field(
+        default=None, description="Current installment, e.g. 2 in 'PARC 02/10'"
+    )
+    installment_total: Optional[int] = Field(
+        default=None, description="Number of installments, e.g. 10 in 'PARC 02/10'"
+    )
+
+
 class CreditCardInvoiceData(BaseModel):
-    opening_balance: str = Field(
-        default="0.00", description="Previous invoice balance before payments"
-    )
-    payments: List[TransactionData] = Field(
-        default_factory=list,
-        description="Prior invoice payments, never current purchases",
-    )
     """Structured credit card invoice data"""
     total_due: str = Field(description="Total amount due on the credit card")
     due_date: str = Field(description="Payment due date")
     period: str = Field(description="Billing period")
     min_payment: str = Field(description="Minimum payment amount")
-    installment_options: List[InstallmentOption] = Field(
-        default_factory=list, description="Available installment payment options"
+    opening_balance: Optional[str] = Field(
+        default=None, description="Previous invoice balance, when printed"
     )
-    transactions: List[TransactionData] = Field(
-        default_factory=list, description="List of transactions"
+    installment_options: List[InstallmentOption] = Field(default_factory=list, description="Available installment payment options")
+    payments: List[InvoiceRowSuggestion] = Field(
+        default_factory=list,
+        description="Payments of previous invoices; never purchases",
     )
-    next_due_info: Optional[NextDueInfo] = Field(
-        default=None, description="Information about next payment due"
-    )
+    transactions: List[InvoiceRowSuggestion] = Field(default_factory=list, description="List of transactions")
+    next_due_info: Optional[NextDueInfo] = Field(default=None, description="Information about next payment due")
 
 
 # ============================================================================
 # BANK STATEMENT MODELS (Bank account specific)
 # ============================================================================
 
-
 class BankStatementData(BaseModel):
     """Structured bank account statement data"""
-
-    period: str = Field(
-        description="Statement period (e.g., '01/01/2025 - 31/01/2025')"
-    )
-    opening_balance: str = Field(
-        default="", description="Opening balance at start of period"
-    )
+    period: str = Field(description="Statement period (e.g., '01/01/2025 - 31/01/2025')")
+    opening_balance: str = Field(default="", description="Opening balance at start of period")
     closing_balance: str = Field(description="Closing balance at end of period")
-    transactions: List[TransactionData] = Field(
-        default_factory=list, description="List of transactions with signed amounts"
-    )
+    transactions: List[TransactionData] = Field(default_factory=list, description="List of transactions with signed amounts")
 
 
 # ============================================================================
 # LEGACY/COMPATIBILITY MODEL (For backward compatibility)
 # ============================================================================
 
-
 class FinancialData(BaseModel):
-    payments: List[TransactionData] = Field(default_factory=list)
     """
     Legacy financial document data model.
     
@@ -92,22 +94,18 @@ class FinancialData(BaseModel):
     Kept for backward compatibility with existing code.
     """
     period: str = Field(description="Billing/statement period")
-
+    
     # Credit card fields (optional for bank statements)
     total_due: str = Field(default="", description="Total amount due")
     due_date: str = Field(default="", description="Payment due date")
     min_payment: str = Field(default="", description="Minimum payment amount")
     installment_options: List[InstallmentOption] = Field(default_factory=list)
     next_due_info: Optional[NextDueInfo] = Field(default=None)
-
+    
     # Bank statement fields (optional for credit cards)
-    opening_balance: str = Field(
-        default="", description="Opening balance (bank statements)"
-    )
-    closing_balance: str = Field(
-        default="", description="Closing balance (bank statements)"
-    )
-
+    opening_balance: str = Field(default="", description="Opening balance (bank statements)")
+    closing_balance: str = Field(default="", description="Closing balance (bank statements)")
+    
     # Common fields
     transactions: List[TransactionData] = Field(default_factory=list)
 
@@ -116,11 +114,12 @@ class FinancialData(BaseModel):
 # RESPONSE MODELS
 # ============================================================================
 
-
 class FinancialParsingResponse(AIResponse):
     """Response from financial document parsing"""
-
-    data: Optional[FinancialData] = Field(
-        default=None, description="Parsed financial data"
+    data: Optional[FinancialData] = Field(default=None, description="Parsed financial data")
+    invoice: Optional[CreditCardInvoiceData] = Field(
+        default=None, description="Credit card invoice as parsed, with every field"
     )
     raw_response: Optional[str] = Field(default=None, description="Raw AI response")
+
+
