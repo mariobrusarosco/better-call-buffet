@@ -10,8 +10,8 @@ from .base import BaseAIProvider
 from .providers import OpenAIProvider, OllamaProvider
 from .models.requests import FinancialParsingRequest
 from .models.responses import (
-    CategoryPickResponse,
-    CategoryPicks,
+    CategoryRecommendationResponse,
+    CategoryRecommendations,
     FinancialParsingResponse,
     RowReadings,
     RowUnderstandingResponse,
@@ -168,26 +168,34 @@ class DeprecatedAIClient:
                 provider=self.provider_name, model=model_name, success=False, error=str(e)
             )
 
-    async def pick_categories(
-        self, rows: List[str], categories: List[str], model: Optional[str] = None
-    ) -> CategoryPickResponse:
-        """Pick one of the user's categories for rows no rule decides."""
-        from app.domains.classification.ai_prompts import get_category_pick_prompt
+    async def recommend_categories(
+        self,
+        rows: List[str],
+        categories: List[str],
+        model: Optional[str] = None,
+    ) -> CategoryRecommendationResponse:
+        """Recommend a category for each row: one of the user's, or a new one."""
+        from app.domains.classification.ai_prompts import (
+            get_category_recommendation_prompt,
+        )
 
         model_name = model or str(self.config.get("model") or "")
         try:
             answer = await self._structured_rows(
-                get_category_pick_prompt(categories), rows, CategoryPicks, model_name
+                get_category_recommendation_prompt(categories),
+                rows,
+                CategoryRecommendations,
+                model_name,
             )
-            return CategoryPickResponse(
+            return CategoryRecommendationResponse(
                 provider=self.provider_name,
                 model=model_name,
                 success=True,
-                picks=cast(CategoryPicks, answer).rows,
+                recommendations=cast(CategoryRecommendations, answer).rows,
             )
         except Exception as e:
-            logger.error("Category picking failed", error=str(e))
-            return CategoryPickResponse(
+            logger.error("Category recommendation failed", error=str(e))
+            return CategoryRecommendationResponse(
                 provider=self.provider_name, model=model_name, success=False, error=str(e)
             )
 

@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.ai.models.responses import (
-    CategoryPick,
-    CategoryPickResponse,
+    CategoryRecommendation,
+    CategoryRecommendationResponse,
     RowReading,
     RowUnderstandingResponse,
 )
@@ -32,11 +32,23 @@ READINGS = {
 }
 
 
+# What the fake AI recommends, by a word in the row: (category, group, confidence)
+RECOMMENDATIONS = {
+    "amazonmktplc": ("shopping", None, "medium"),
+    "lavanderia": ("Laundry", "Home", "high"),
+    "lava rapido": ("laundry", "Home", "high"),
+    "xpto": ("null", None, "low"),
+    "acme": ("Salary", None, "high"),
+    "palpite": ("Gifts", None, "low"),
+    "lalamove": ("Delivery", "Home", "medium"),
+}
+
+
 class FakeAI:
     def __init__(self):
-        self.picked = []
+        self.recommended = []
 
-    async def understand_rows(self, rows, type_list):
+    async def understand_rows(self, rows, type_list, model=None):
         return RowUnderstandingResponse(
             provider="fake",
             model="fake-1",
@@ -48,15 +60,23 @@ class FakeAI:
             ],
         )
 
-    async def pick_categories(self, rows, categories):
-        self.picked.append((rows, categories))
-        return CategoryPickResponse(
-            provider="fake",
-            model="fake-1",
-            success=True,
-            picks=[
-                CategoryPick(index=i, category="shopping") for i in range(len(rows))
-            ],
+    async def recommend_categories(self, rows, categories, model=None):
+        self.recommended.append((rows, categories))
+        answers = []
+        for i, row in enumerate(rows):
+            for word, (name, group, confidence) in RECOMMENDATIONS.items():
+                if word in row.lower():
+                    answers.append(
+                        CategoryRecommendation(
+                            index=i,
+                            category=name,
+                            group=group,
+                            confidence=confidence,
+                            reason=f"Reads as {name}",
+                        )
+                    )
+        return CategoryRecommendationResponse(
+            provider="fake", model="fake-1", success=True, recommendations=answers
         )
 
 
@@ -168,11 +188,100 @@ def test_a_fresh_account_gets_suggestions_from_the_starter_set(api):
     assert bill["section"] == "not_spending"
     assert fund["section"] == "not_spending"
 
-    # A marketplace is decided per row: the AI's pick goes to Needs you
+    # A marketplace is decided per row: the AI recommends one of the user's
+    # categories, with its own confidence
     assert amazon["category"]["source"] == "ai"
     assert amazon["category"]["id"] == str(category(api, "Shopping").id)
-    assert amazon["section"] == "needs_you"
+    assert (amazon["category"]["confidence"], amazon["section"]) == (
+        "medium",
+        "suggested",
+    )
+    # The AI answered "null": no category
+    assert (unknown["category"]["id"], unknown["category"]["proposed_name"]) == (
+        None,
+        None,
+    )
     assert unknown["section"] == "needs_you"
+
+    # The AI saw the whole row: direction, amount and the bank's text
+    [(lines, _)] = api.ai.recommended
+    assert (
+        "money out | 10.00 | Amazonmktplc*Lojax | seller Lojax on Amazon"
+        " | reads as Marketplace"
+    ) in lines
+    # Pix to a person too: the AI may see a hint the rules can't
+    assert any("Joana Teste" in line for line in lines)
+
+
+def test_the_ai_proposes_new_categories_once_for_the_user_to_approve(api):
+    laundry, car_wash, again = suggest(
+        api,
+        ("Lavanderia Bolha Azul", {}),
+        ("Lava Rapido Brilho", {}),
+        ("Lavanderia Bolha Azul", {}),
+    )
+    for row in (laundry, car_wash, again):
+        assert row["category"] == {
+            "id": None,
+            "source": "ai",
+            "confidence": "high",
+            "reason": row["category"]["reason"],
+            # One spelling for every row, so the user approves it once
+            "proposed_name": "Laundry",
+            "proposed_kind": "expense",
+            "proposed_group": "Home",
+        }
+        assert row["section"] == "suggested"
+    # Nothing is created until the user approves it
+    assert api.db.query(Category).filter_by(name="Laundry").count() == 0
+
+
+def test_money_in_is_recommended_too_and_guesses_wait_for_the_user(api):
+    salary, guess = suggest(
+        api,
+        ("Transferencia recebida Acme Ltda", {"movement_type": "income"}),
+        ("Palpite Qualquer", {}),
+    )
+    assert salary["category"]["id"] == str(category(api, "Salary").id)
+    assert salary["section"] == "suggested"
+    # A low-confidence new category waits in Needs you
+    assert (guess["category"]["proposed_name"], guess["section"]) == (
+        "Gifts",
+        "needs_you",
+    )
+
+
+def test_a_confident_ai_overrules_the_person_guess(api):
+    # No CNPJ in the text, so the rules read Lalamove as a person
+    lalamove, joana = suggest(
+        api,
+        ("Transferência enviada pelo Pix Lalamove", {}),
+        ("Transferência enviada pelo Pix Joana Teste - •••.123.456-••", {}),
+    )
+    assert lalamove["understanding"]["counterparty"] == "person"
+    # The starter set has Delivery: the AI's pick is the user's own category
+    assert (lalamove["category"]["id"], lalamove["section"]) == (
+        str(category(api, "Delivery").id),
+        "suggested",
+    )
+    assert joana["section"] == "needs_you"
+
+
+def test_a_name_the_user_has_for_the_other_kind_is_not_proposed(api):
+    # "Salary" is an income category: it can't go on an expense, and it can't be
+    # proposed as a new one either (names are unique)
+    [row] = suggest(api, ("Pagamento Acme", {}))
+    assert (row["category"]["id"], row["category"]["proposed_name"]) == (None, None)
+
+
+def test_a_fresh_account_with_no_categories_gets_new_ones(api):
+    api.db.query(CategoryTypeMapping).filter_by(user_id=api.world.user.id).delete()
+    api.db.query(Category).filter_by(user_id=api.world.user.id).delete()
+    [row] = suggest(api, ("Lavanderia Bolha Azul", {}))
+    assert row["category"]["proposed_name"] == "Laundry"
+    assert row["section"] == "suggested"
+    [(_, listed)] = api.ai.recommended
+    assert listed == []
 
 
 def test_saving_teaches_the_vendor_and_its_bank_text(api):

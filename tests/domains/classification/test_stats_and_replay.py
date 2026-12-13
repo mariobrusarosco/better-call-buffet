@@ -7,7 +7,11 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.orm import Session
 
-from app.core.ai.models.responses import RowReading, RowUnderstandingResponse
+from app.core.ai.models.responses import (
+    CategoryRecommendationResponse,
+    RowReading,
+    RowUnderstandingResponse,
+)
 from app.db.connection_and_session import get_engine
 from app.domains.categories.models import Category
 from app.domains.classification.models import ClassificationEvent, RowKnowledge
@@ -88,7 +92,7 @@ class FakeAI:
     def __init__(self):
         self.read = []
 
-    async def understand_rows(self, rows, type_list):
+    async def understand_rows(self, rows, type_list, model=None):
         self.read += rows
         return RowUnderstandingResponse(
             provider="fake",
@@ -98,6 +102,11 @@ class FakeAI:
                 RowReading(index=i, vendor_name="Uber", type_key="ride_hailing")
                 for i in range(len(rows))
             ],
+        )
+
+    async def recommend_categories(self, rows, categories, model=None):
+        return CategoryRecommendationResponse(
+            provider="fake", model="fake-1", success=True
         )
 
 

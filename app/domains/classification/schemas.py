@@ -140,6 +140,11 @@ class CategorySuggestion(BaseModel):
     confidence: Optional[Confidence] = None
     # One line saying why, e.g. "Uber's usual category"
     reason: Optional[str] = None
+    # A new category the AI recommends (id is null): created only if the user
+    # approves it
+    proposed_name: Optional[str] = None
+    proposed_kind: Optional[Literal["expense", "income"]] = None
+    proposed_group: Optional[str] = None
 
 
 class SuggestionRowOut(BaseModel):

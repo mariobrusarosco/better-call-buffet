@@ -17,6 +17,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.ai.deprecated_client import DeprecatedAIClient
 from app.domains.categories.models import Category
 from app.domains.classification.models import ClassificationEvent
@@ -110,6 +111,7 @@ async def _replay(db, user_id, ai_client, ai_enabled, limit) -> ReplayReport:
         ai_enabled=ai_enabled,
         use_cache=not ai_enabled,
         remember=False,
+        ai_model=get_settings().classification_ai_model,
     )
     report = ReplayReport()
     for start in range(0, len(saved), BATCH):

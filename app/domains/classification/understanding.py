@@ -13,7 +13,7 @@ import structlog
 from sqlalchemy.orm import Session
 
 from app.core.ai.deprecated_client import DeprecatedAIClient
-from app.domains.classification.clean_text import CleanedText, clean_bank_text
+from app.domains.classification.clean_text import CleanedText, clean_bank_text, fold
 from app.domains.classification.models import RowKnowledge
 from app.domains.classification.taxonomy import (
     FAMILIES,
@@ -63,6 +63,15 @@ def _type_list() -> str:
     )
 
 
+# What an AI writes when it means "nothing"
+_EMPTY_NAMES = {"", "null", "none", "n a", "unknown"}
+
+
+def _vendor_name(value: Optional[str]) -> Optional[str]:
+    name = (value or "").strip()[:100]
+    return None if fold(name) in _EMPTY_NAMES else name
+
+
 def _fallback_vendor(cleaned: CleanedText) -> Optional[str]:
     if cleaned.vendor_hint or cleaned.marketplace:
         return cleaned.vendor_hint or cleaned.marketplace
@@ -77,9 +86,12 @@ class RowReader:
         ai_enabled: bool = True,
         use_cache: bool = True,
         remember: bool = True,
+        model: Optional[str] = None,
     ):
         self.db = db
         self.ai_client = ai_client if ai_enabled else None
+        # None: the AI client's own model
+        self.model = model
         # A replay of new AI instructions reads every text afresh (use_cache off),
         # and no replay writes what it read (remember off)
         self.use_cache = use_cache
@@ -157,8 +169,10 @@ class RowReader:
             .all()
         )
         return {
+            # Older entries may hold the word "null" as a name
             cast(str, row.clean_text): _Reading(
-                cast(Optional[str], row.vendor_name), cast(Optional[str], row.type_key)
+                _vendor_name(cast(Optional[str], row.vendor_name)),
+                cast(Optional[str], row.type_key),
             )
             for row in rows
         }
@@ -170,7 +184,9 @@ class RowReader:
         for start in range(0, len(texts), AI_BATCH_SIZE):
             end = start + AI_BATCH_SIZE
             batch = texts[start:end]
-            response = await self.ai_client.understand_rows(batch, type_list)
+            response = await self.ai_client.understand_rows(
+                batch, type_list, model=self.model
+            )
             if not response.success:
                 logger.warning("AI could not read rows", error=response.error)
                 continue
@@ -181,7 +197,7 @@ class RowReader:
                 type_key = (
                     reading.type_key if reading.type_key in TYPES_BY_KEY else None
                 )
-                vendor_name = (reading.vendor_name or "").strip()[:100] or None
+                vendor_name = _vendor_name(reading.vendor_name)
                 found[text] = _Reading(vendor_name, type_key)
                 if not self.remember:
                     continue

@@ -94,8 +94,12 @@ async def suggest(
     ai_client: DeprecatedAIClient = Depends(get_deprecated_ai_client),
 ):
     """A vendor, a category and a review section for each import row."""
+    settings = get_settings()
     service = SuggestionService(
-        db, ai_client, ai_enabled=get_settings().CLASSIFICATION_AI_ENABLED
+        db,
+        ai_client,
+        ai_enabled=settings.CLASSIFICATION_AI_ENABLED,
+        ai_model=settings.classification_ai_model,
     )
     return await service.suggest(data, user_id)
 

@@ -5,16 +5,19 @@ For each row, the first source with an answer wins:
 1. vendor_rule: the vendor's usual category, set by the user.
 2. vendor_history: what the user chose for this vendor before.
 3. type_mapping: the category the row's type (or its family) goes to.
-4. ai: for rows no rule decides (ambiguous or unknown types), the AI picks
-   one of the user's categories.
+4. ai: every other row is sent to the AI, whole (money in or out, amount, the
+   bank's text). It recommends one of the user's categories, or a new one for
+   the user to approve, with its own confidence.
 
-The first three replay the user's own choices; the AI guesses what they meant,
-so it comes last and its picks always go to "Needs you" (ADR 016).
+The first three replay what the user already decided, so they win when they
+have an answer. The AI covers everything else, including a fresh account with
+no categories: high and medium recommendations are suggested like any other,
+low ones wait in "Needs you" (ADR 016).
 """
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Set, Tuple, cast
+from typing import Dict, List, Literal, Optional, Set, Tuple, cast
 from uuid import UUID
 
 from sqlalchemy import func
@@ -56,6 +59,23 @@ class _Pick:
     source: Optional[Source] = None
     confidence: Optional[Confidence] = None
     reason: Optional[str] = None
+    # A new category the AI recommends, for the user to approve
+    proposed_name: Optional[str] = None
+    proposed_kind: Optional[Literal["expense", "income"]] = None
+    proposed_group: Optional[str] = None
+
+    @property
+    def has_category(self) -> bool:
+        return bool(self.category or self.proposed_name)
+
+
+# What an AI writes when it means "nothing"
+_EMPTY_ANSWERS = {"", "null", "none", "n a", "unknown", "nenhum", "nenhuma"}
+
+
+def _answer(value: Optional[str], limit: int = 100) -> Optional[str]:
+    text = (value or "").strip()
+    return None if fold(text) in _EMPTY_ANSWERS else text[:limit]
 
 
 def _is_not_spending(row: SuggestionRowIn, reading: RowUnderstanding) -> bool:
@@ -84,18 +104,25 @@ class SuggestionService:
         ai_enabled: bool = True,
         use_cache: bool = True,
         remember: bool = True,
+        ai_model: Optional[str] = None,
     ):
         self.db = db
         self.ai_client = ai_client if ai_enabled else None
         self.use_cache = use_cache
         self.remember = remember
+        # None: the AI client's own model
+        self.ai_model = ai_model
 
     async def suggest(
         self, request: SuggestionsRequest, user_id: UUID
     ) -> SuggestionsResponse:
         rows = request.rows
         readings = await RowReader(
-            self.db, self.ai_client, use_cache=self.use_cache, remember=self.remember
+            self.db,
+            self.ai_client,
+            use_cache=self.use_cache,
+            remember=self.remember,
+            model=self.ai_model,
         ).read([row.description for row in rows])
         matcher = VendorMatcher(self.db, user_id)
         matches = [matcher.match(reading) for reading in readings]
@@ -124,7 +151,9 @@ class SuggestionService:
             )
 
         if self.ai_client:
-            await self._ai_picks(rows, readings, picks, not_spending, categories)
+            await self._ai_recommendations(
+                user_id, rows, readings, picks, not_spending, categories
+            )
 
         out = []
         for row, reading, match, pick, skip in zip(
@@ -163,6 +192,9 @@ class SuggestionService:
                         source=pick.source,
                         confidence=pick.confidence,
                         reason=pick.reason,
+                        proposed_name=pick.proposed_name,
+                        proposed_kind=pick.proposed_kind,
+                        proposed_group=pick.proposed_group,
                     ),
                     section=section,
                     offer_autopilot=offer,
@@ -230,59 +262,98 @@ class SuggestionService:
                 )
         return _Pick()
 
-    async def _ai_picks(
+    async def _ai_recommendations(
         self,
+        user_id: UUID,
         rows: List[SuggestionRowIn],
         readings: List[RowUnderstanding],
         picks: List[_Pick],
         not_spending: List[bool],
         categories: Dict[UUID, Category],
     ) -> None:
-        """Let the AI pick for business rows no rule decided."""
+        """The AI recommends a category for every row the user's own rules left
+        open: one of theirs when it fits, else a new one to approve."""
         assert self.ai_client is not None
-        by_kind: Dict[str, List[int]] = defaultdict(list)
-        for i, (row, reading, pick) in enumerate(zip(rows, readings, picks)):
-            if pick.category or not_spending[i]:
-                continue
-            if reading.cleaned.counterparty != "business":
-                continue
-            by_kind[row.movement_type].append(i)
+        indexes = [
+            i
+            for i, (row, pick) in enumerate(zip(rows, picks))
+            if not pick.has_category
+            and not not_spending[i]
+            and row.movement_type in ("expense", "income")
+        ]
+        if not indexes:
+            return
 
-        for movement_type, indexes in by_kind.items():
-            options = {
-                fold(cast(str, c.name)): c
-                for c in categories.values()
-                # Only the row's own kind: a refund is for the user to say
-                if c.kind == movement_type
-            }
-            if not options:
+        groups = {
+            cast(UUID, g.id): cast(str, g.name)
+            for g in CategoryRepository(self.db).list_groups(user_id)
+        }
+        by_name = {fold(cast(str, c.name)): c for c in categories.values()}
+
+        def describe(category: Category) -> str:
+            group = groups.get(cast(UUID, category.group_id))
+            in_group = f", in {group}" if group else ""
+            return f"{category.name} ({category.kind}{in_group})"
+
+        listed = sorted(describe(c) for c in categories.values())
+        # One spelling and one kind per new name, so the user approves it once
+        proposals: Dict[str, Tuple[str, Literal["expense", "income"]]] = {}
+
+        for start in range(0, len(indexes), AI_BATCH_SIZE):
+            batch = indexes[start : start + AI_BATCH_SIZE]  # noqa: E203
+            lines = [self._ai_line(rows[i], readings[i]) for i in batch]
+            response = await self.ai_client.recommend_categories(
+                lines, listed, model=self.ai_model
+            )
+            if not response.success:
                 continue
-            names = sorted(cast(str, c.name) for c in options.values())
-            for start in range(0, len(indexes), AI_BATCH_SIZE):
-                end = start + AI_BATCH_SIZE
-                batch = indexes[start:end]
-                lines = [self._ai_line(rows[i], readings[i]) for i in batch]
-                response = await self.ai_client.pick_categories(lines, names)
-                if not response.success:
+            for answer in response.recommendations:
+                if not 0 <= answer.index < len(batch):
                     continue
-                for answer in response.picks:
-                    if not 0 <= answer.index < len(batch) or not answer.category:
-                        continue
-                    category = options.get(fold(answer.category))
-                    if category:
-                        picks[batch[answer.index]] = _Pick(
-                            category, "ai", "low", f"Looks like {category.name}"
+                name = _answer(answer.category, limit=50)
+                if not name:
+                    continue
+                i = batch[answer.index]
+                row = rows[i]
+                reason = _answer(answer.reason, limit=200)
+                existing = by_name.get(fold(name))
+                if existing is not None:
+                    # A name the user has but that doesn't fit the row is dropped:
+                    # it can't be proposed again, names are unique
+                    if category_fits(cast(str, existing.kind), row.movement_type):
+                        picks[i] = _Pick(
+                            existing,
+                            "ai",
+                            answer.confidence,
+                            reason or f"Looks like {existing.name}",
                         )
+                    continue
+                kind: Literal["expense", "income"] = (
+                    "income" if row.movement_type == "income" else "expense"
+                )
+                spelling, proposed_kind = proposals.setdefault(fold(name), (name, kind))
+                if proposed_kind != kind:
+                    continue
+                picks[i] = _Pick(
+                    source="ai",
+                    confidence=answer.confidence,
+                    reason=reason or f"A new category: {spelling}",
+                    proposed_name=spelling,
+                    proposed_kind=kind,
+                    proposed_group=_answer(answer.group, limit=50),
+                )
 
     @staticmethod
     def _ai_line(row: SuggestionRowIn, reading: RowUnderstanding) -> str:
         cleaned = reading.cleaned
-        parts = [row.description.strip()]
+        direction = "money in" if row.movement_type == "income" else "money out"
+        parts = [direction, f"{row.amount:.2f}", row.description.strip()]
+        if row.kind:
+            parts.append(f"row kind: {row.kind}")
         if cleaned.seller and cleaned.marketplace:
             parts.append(f"seller {cleaned.seller} on {cleaned.marketplace}")
         if reading.type_key:
-            parts.append(_type_label(reading.type_key))
-        parts.append(f"{row.amount:.2f}")
+            parts.append(f"reads as {_type_label(reading.type_key)}")
         return " | ".join(parts)
 
     @staticmethod
@@ -294,9 +365,11 @@ class SuggestionService:
     ) -> Section:
         if not_spending:
             return "not_spending"
-        if reading.cleaned.counterparty == "person":
+        if not pick.has_category or pick.confidence == "low":
             return "needs_you"
-        if not pick.category or pick.confidence == "low":
+        # Money to or from a person is the user's call, unless the AI saw what
+        # it is (the text rules also take a business with no CNPJ for a person)
+        if reading.cleaned.counterparty == "person" and pick.source != "ai":
             return "needs_you"
         if vendor is not None and vendor.autopilot and pick.source == "vendor_rule":
             return "auto_filled"

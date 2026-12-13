@@ -32,11 +32,18 @@ not spending at all (transfers, investments, card bill payments).
 
 3. **The order of sources.** For each row, the first source with an answer wins:
    the vendor's usual category (set by the user), what the user chose for this
-   vendor before, the type mapping, then AI judgment. What the user said beats
-   a guess about what they meant: the first three are the user's own choices
-   replayed, AI judgment is an inference. AI still *reads* every unknown row
-   (vendor name, type, marketplace and seller); it only *decides the category*
-   when the user's choices don't.
+   vendor before, the type mapping, then the AI. The first three replay what
+   the user already decided. Every row they leave open goes to the AI whole
+   (money in or out, the amount, the bank's text, how it reads): it
+   recommends one of the user's categories or proposes a new one, with its own
+   confidence. High and medium recommendations are suggested like any other
+   source; low ones wait in "Needs you". A proposed category is created only
+   when the user approves it in the review, so a fresh account gets useful
+   suggestions on its first import. The model is `CLASSIFICATION_AI_MODEL`
+   (default `gpt-5.5`). On a real 32-row statement, `gpt-4o-mini` missed most
+   recommendations, `gpt-4o` suggested 11 rows and `gpt-5.5` suggested 14, with
+   more specific categories. gpt-5 models take only their default temperature,
+   so the request retries without one when the model refuses it.
 
 4. **A shared cache of understood bank texts.** How a bank text reads ("PAYPAL
    *UBER" is Uber, ride-hailing, paid with PayPal) is the same for every user,

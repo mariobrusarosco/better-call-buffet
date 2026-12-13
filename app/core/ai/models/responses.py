@@ -1,5 +1,5 @@
 from abc import ABC
-from typing import Dict, List, Optional, Any
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 # Import transaction schema from transactions domain
@@ -146,17 +146,29 @@ class RowUnderstandingResponse(AIResponse):
     readings: List[RowReading] = Field(default_factory=list)
 
 
-class CategoryPick(BaseModel):
-    """The user's category the AI thinks one row belongs to."""
+class CategoryRecommendation(BaseModel):
+    """The category the AI recommends for one row: one of the user's, or a new
+    one for the user to approve."""
+
     index: int = Field(description="Position of the row in the request")
     category: Optional[str] = Field(
-        description="Exactly one of the given category names, or null"
+        description=(
+            "One of the user's category names as written, or a short new one. "
+            "null when the row takes no category"
+        )
     )
+    group: Optional[str] = Field(
+        description="For a new category, the group it would sit in, or null"
+    )
+    confidence: Literal["high", "medium", "low"] = Field(
+        description="high: clear from the row; medium: likely; low: a guess"
+    )
+    reason: str = Field(description="One short sentence the user will read")
 
 
-class CategoryPicks(BaseModel):
-    rows: List[CategoryPick]
+class CategoryRecommendations(BaseModel):
+    rows: List[CategoryRecommendation]
 
 
-class CategoryPickResponse(AIResponse):
-    picks: List[CategoryPick] = Field(default_factory=list)
+class CategoryRecommendationResponse(AIResponse):
+    recommendations: List[CategoryRecommendation] = Field(default_factory=list)

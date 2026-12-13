@@ -1,6 +1,6 @@
 import os
 from functools import lru_cache
-from typing import List, Dict, Any
+from typing import Any, Dict, List, Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -59,6 +59,9 @@ class Settings(BaseSettings):
 
     # Imports ask the AI to read bank texts it has never seen. Off: keyword rules only.
     CLASSIFICATION_AI_ENABLED: bool = True
+    # The model that reads import rows and recommends their categories (OpenAI
+    # only). Empty: the provider's OPENAI_MODEL.
+    CLASSIFICATION_AI_MODEL: str = "gpt-5.5"
 
     @property
     def is_production(self) -> bool:
@@ -72,6 +75,12 @@ class Settings(BaseSettings):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+
+    @property
+    def classification_ai_model(self) -> Optional[str]:
+        if self.AI_PROVIDER.lower() != "openai":
+            return None
+        return self.CLASSIFICATION_AI_MODEL or None
 
     def get_ai_config(self) -> Dict[str, Any]:
         """Get AI configuration for the current provider"""

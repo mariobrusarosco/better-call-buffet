@@ -16,16 +16,31 @@ Types:
 """
 
 
-def get_category_pick_prompt(categories: list) -> str:
-    names = "\n".join(f"- {name}" for name in categories)
-    return f"""Each numbered line is a purchase from a card or bank statement: what was
-bought, where, and sometimes the amount. Pick the one category from the user's
-list below it most likely belongs to.
+def get_category_recommendation_prompt(categories: list) -> str:
+    existing = "\n".join(f"- {line}" for line in categories) or "- (none yet)"
+    return f"""Each numbered line is a row from the user's card or bank statement:
+whether money went out or came in, the amount, and the bank's text. Some lines
+add how the row reads (its type, a marketplace and its seller).
 
-Use exactly a name from the list, as written. Answer null when the line does not
-say enough to tell: the user will choose, and a wrong guess costs them more than
-none. Answer every line, keeping its index.
+Recommend a category for every row. The user approves or changes each one.
+
+- Use one of the user's categories when it fits, written exactly as listed.
+- Otherwise propose a new category: short, reusable, in English ("Pharmacy",
+  "Health plan", "Condo fee", "Utilities", "Salary"), with a group it belongs
+  in ("Health", "Home", "Food", "Earnings"). Give rows of the same kind the
+  same new category, so the user approves a few categories, not one per row.
+- Think about what the business does: a "drogaria" is a pharmacy, a
+  "condominio" charges a condo fee, "treinamento para pessoas habilitadas" is
+  a driving school, Lalamove delivers.
+- Money in from a company in the user's own name is usually their income.
+- A Pix to or from a person: recommend a category only when the text hints at
+  one, with low confidence; otherwise null.
+- null for rows that take no category: lines that are not transactions (bank
+  notices) and money that only moves (card bill payments, transfers between
+  the user's own accounts, investments).
+- confidence: high when the row makes it clear, medium when likely, low for a
+  guess. Never answer the word "null" as a category: use null.
 
 The user's categories:
-{names}
+{existing}
 """

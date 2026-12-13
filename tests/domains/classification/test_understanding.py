@@ -28,7 +28,7 @@ class FakeAI:
         self.success = success
         self.calls = []
 
-    async def understand_rows(self, rows, type_list):
+    async def understand_rows(self, rows, type_list, model=None):
         self.calls.append(list(rows))
         readings = [
             RowReading(index=i, vendor_name=name, type_key=key)
@@ -126,3 +126,13 @@ def test_person_rows_never_reach_the_ai_or_the_cache(db):
     read(db, ["Transferência recebida pelo Pix Joao Exemplo - •••.654.321-••"], ai)
     assert ai.calls == []
     assert db.query(RowKnowledge).count() == 0
+
+
+def test_the_word_null_is_no_vendor(db):
+    ai = FakeAI({"grpqa": ("null", None), "free visa": ("None", None)})
+    grpqa, visa = read(db, ["Pagamento de boleto efetuado GRPQA", "Free Visa"], ai)
+    # No name from the AI: the row's own text stands in, never "null"
+    assert grpqa.vendor_name == "Grpqa"
+    assert visa.vendor_name == "Free Visa"
+    cached = db.get(RowKnowledge, knowledge_key("grpqa"))
+    assert cached.vendor_name is None

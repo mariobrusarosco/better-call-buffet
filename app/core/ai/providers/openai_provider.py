@@ -227,7 +227,7 @@ class OpenAIProvider(BaseAIProvider):
     ) -> BaseModel:
         """Ask about numbered rows; the answer must match `schema`. Raises on failure."""
         numbered = "\n".join(f"{i}. {row}" for i, row in enumerate(rows))
-        response = await self._get_client().beta.chat.completions.parse(
+        request: Dict[str, Any] = dict(
             model=model or self.default_model,
             messages=[
                 {"role": "system", "content": system_prompt},
@@ -237,6 +237,17 @@ class OpenAIProvider(BaseAIProvider):
             temperature=temperature,
             timeout=60,
         )
+        client = self._get_client()
+        from openai import BadRequestError
+
+        try:
+            response = await client.beta.chat.completions.parse(**request)
+        except BadRequestError as error:
+            # Newer models (gpt-5 and later) only take their default temperature
+            if error.param != "temperature":
+                raise
+            del request["temperature"]
+            response = await client.beta.chat.completions.parse(**request)
         parsed = response.choices[0].message.parsed
         if parsed is None:
             raise ValueError("OpenAI returned no structured answer")
