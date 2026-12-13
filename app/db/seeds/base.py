@@ -13,7 +13,7 @@ from calendar import monthrange
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from decimal import Decimal
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, cast
+from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 from uuid import UUID
 
 from sqlalchemy import delete, exists, select, update
@@ -28,12 +28,9 @@ from app.domains.balance_points.service import BalancePointService
 from app.domains.brokers.models import Broker
 from app.domains.brokers.schemas import BrokerIn
 from app.domains.brokers.service import BrokersService
-from app.domains.cashflow.views.models import CashflowView
-from app.domains.cashflow.views.schemas import (
-    CashflowViewCreate,
-    CashflowViewGroupCreate,
-)
-from app.domains.cashflow.views.service import CashflowViewService
+from app.domains.categories.models import Category, CategoryGroup, Person
+from app.domains.classification.models import ClassificationEvent
+from app.domains.classification.service import ClassificationService
 from app.domains.credit_cards.models import CreditCard
 from app.domains.credit_cards.schemas import CreditCardIn
 from app.domains.credit_cards.service import CreditCardService
@@ -49,9 +46,6 @@ from app.domains.statements.models import Statement
 from app.domains.subscriptions.models import Subscription
 from app.domains.subscriptions.schemas import BillingCycle, SubscriptionCreate
 from app.domains.subscriptions.service import SubscriptionService
-from app.domains.tags.models import Tag
-from app.domains.tags.schemas import TagCreate
-from app.domains.tags.service import TagService
 from app.domains.transactions.constants import MovementType
 from app.domains.transactions.models import Transaction
 from app.domains.transactions.schemas import TransactionIn
@@ -106,28 +100,18 @@ class Profile:
     build: Callable[["SeedContext"], None]
 
 
-@dataclass(frozen=True)
-class ViewGroup:
-    """One group of a cashflow view: tags (by name), groups inside it, or both."""
-
-    name: str
-    tags: Sequence[str] = ()
-    groups: Sequence["ViewGroup"] = ()
-    match: str = "any"
-
-
 @dataclass
 class SeedContext:
     """What a profile builds with: the session, its user, a fixed random
     generator (the same profile always produces the same data) and the date
     the data is anchored to. Records are created through the services and
-    remembered by name, so a profile refers to "groceries", not to a UUID."""
+    remembered by name, so a profile refers to "Groceries", not to a UUID."""
 
     db: Session
     user_id: UUID
     today: date
     rng: random.Random
-    tags: Dict[str, UUID] = field(default_factory=dict)
+    categories: Dict[str, UUID] = field(default_factory=dict)
     vendors: Dict[str, UUID] = field(default_factory=dict)
     brokers: Dict[str, UUID] = field(default_factory=dict)
     accounts: Dict[str, UUID] = field(default_factory=dict)
@@ -200,19 +184,21 @@ class SeedContext:
         self._card_brokers[name] = self._account_brokers[account]
         return self.cards[name]
 
-    def tag(self, name: str, icon: str, color: str) -> UUID:
-        tag = TagService(self.db).create_tag(
-            TagCreate(
-                name=name,
-                display_order=len(self.tags),
-                icon=icon,
-                bg_color=color,
-                icon_color=color,
-            ),
-            self.user_id,
-        )
-        self.tags[name] = _id(tag)
-        return self.tags[name]
+    def starter_categories(self) -> None:
+        """The starter set a new account can pick: its groups, categories and
+        their type mappings, so imports get suggestions from the start."""
+        ClassificationService(self.db).create_starter_set(self.user_id)
+        for category in self.db.scalars(
+            select(Category).where(Category.user_id == self.user_id)
+        ):
+            self.categories[cast(str, category.name)] = _id(category)
+
+    def _category(self, name: Optional[str]) -> Optional[UUID]:
+        if name is None:
+            return None
+        if name not in self.categories:
+            raise SeedError(f"No category named '{name}'")
+        return self.categories[name]
 
     def vendor(self, name: str, website: Optional[str] = None) -> UUID:
         vendor = VendorService(self.db).create_vendor(
@@ -231,7 +217,7 @@ class SeedContext:
         movement: MovementType = MovementType.EXPENSE,
         account: Optional[str] = None,
         card: Optional[str] = None,
-        tags: Sequence[str] = (),
+        category: Optional[str] = None,
         vendor: Optional[str] = None,
         is_paid: bool = True,
         ignored: bool = False,
@@ -266,7 +252,7 @@ class SeedContext:
                 broker_id=broker_id,
                 is_paid=is_paid,
                 ignored=ignored,
-                tag_ids=[self.tags[name] for name in tags],
+                category_id=self._category(category),
                 vendor_id=self.vendors[vendor] if vendor else None,
             ),
             self.user_id,
@@ -287,13 +273,14 @@ class SeedContext:
         cycle: BillingCycle,
         first_due: date,
         vendor: str,
-        tags: Sequence[str],
+        category: str,
         account: Optional[str] = None,
         card: Optional[str] = None,
     ) -> None:
-        """A subscription plus every payment due up to `today`. Each payment
-        is linked the way the app links one, which also moves the next due
-        date forward, so the subscription ends up due after `today`."""
+        """A subscription plus every payment due up to `today`, each payment in
+        `category`. Each payment is linked the way the app links one, which
+        also moves the next due date forward, so the subscription ends up due
+        after `today`."""
         subscription = self._subscriptions.create_subscription(
             SubscriptionCreate(
                 name=name,
@@ -303,14 +290,19 @@ class SeedContext:
                 vendor_id=self.vendors[vendor],
                 account_id=self.accounts[account] if account else None,
                 credit_card_id=self.cards[card] if card else None,
-                tag_ids=[self.tags[tag] for tag in tags],
             ),
             self.user_id,
         )
         due = cast(date, subscription.next_due_date)
         while due <= self.today:
             payment = self.transaction(
-                due, amount, name, account=account, card=card, tags=tags, vendor=vendor
+                due,
+                amount,
+                name,
+                account=account,
+                card=card,
+                category=category,
+                vendor=vendor,
             )
             assert payment is not None
             subscription = self._subscriptions.link_payment(
@@ -326,11 +318,12 @@ class SeedContext:
         start: date,
         card: str,
         vendor: str,
-        tags: Sequence[str],
+        category: str,
         description: Optional[str] = None,
     ) -> None:
         """A purchase split into `count` monthly installments on a card. Each
-        installment due up to `today` gets its card transaction, linked to it;
+        installment due up to `today` gets its card transaction (in
+        `category`), linked to it;
         a plan with every installment linked is marked finished."""
         plan = self._installments.create_plan(
             InstallmentPlanCreate(
@@ -341,7 +334,6 @@ class SeedContext:
                 start_date=start,
                 credit_card_id=self.cards[card],
                 vendor_id=self.vendors[vendor],
-                tag_ids=[self.tags[tag] for tag in tags],
             ),
             self.user_id,
         )
@@ -353,7 +345,7 @@ class SeedContext:
                 Decimal(str(installment.amount)),
                 f"{name} ({installment.number}/{count})",
                 card=card,
-                tags=tags,
+                category=category,
                 vendor=vendor,
                 is_paid=False,
             )
@@ -369,26 +361,6 @@ class SeedContext:
                 InstallmentPlanUpdate(status=InstallmentPlanStatus.finished),
                 self.user_id,
             )
-
-    def cashflow_view(
-        self, name: str, groups: Sequence[ViewGroup], display_order: int
-    ) -> None:
-        CashflowViewService(self.db).create_view(
-            CashflowViewCreate(
-                name=name,
-                groups=[self._view_group(group) for group in groups],
-                display_order=display_order,
-            ),
-            self.user_id,
-        )
-
-    def _view_group(self, group: ViewGroup) -> CashflowViewGroupCreate:
-        return CashflowViewGroupCreate(
-            name=group.name,
-            match=group.match if group.tags else None,
-            tag_ids=[self.tags[tag] for tag in group.tags],
-            groups=[self._view_group(child) for child in group.groups],
-        )
 
 
 # ---- The profile's user ------------------------------------------------------
@@ -422,11 +394,11 @@ def user_has_data(db: Session, user_id: UUID) -> bool:
     owned = [
         Broker.user_id,
         Account.user_id,
-        Tag.user_id,
+        Category.user_id,
+        CategoryGroup.user_id,
         Vendor.user_id,
         Transaction.user_id,
         Subscription.user_id,
-        CashflowView.user_id,
     ]
     return any(db.scalar(select(exists().where(column == user_id))) for column in owned)
 
@@ -443,6 +415,9 @@ def reset_user_data(db: Session, user_id: UUID) -> None:
         .where(CreditCard.user_id == user_id)
         .values(last_transaction_id=None)
     )
+    db.execute(
+        delete(ClassificationEvent).where(ClassificationEvent.user_id == user_id)
+    )
     db.execute(delete(Transaction).where(Transaction.user_id == user_id))
     db.execute(delete(Installment).where(Installment.plan_id.in_(plans)))
     db.execute(delete(InstallmentPlan).where(InstallmentPlan.user_id == user_id))
@@ -453,7 +428,9 @@ def reset_user_data(db: Session, user_id: UUID) -> None:
     db.execute(delete(BalancePoint).where(BalancePoint.account_id.in_(accounts)))
     db.execute(delete(Account).where(Account.user_id == user_id))
     db.execute(delete(Broker).where(Broker.user_id == user_id))
+    # A vendor's aliases go with it; a category's type mappings go with it.
     db.execute(delete(Vendor).where(Vendor.user_id == user_id))
-    db.execute(delete(Tag).where(Tag.user_id == user_id))
-    db.execute(delete(CashflowView).where(CashflowView.user_id == user_id))
+    db.execute(delete(Category).where(Category.user_id == user_id))
+    db.execute(delete(CategoryGroup).where(CategoryGroup.user_id == user_id))
+    db.execute(delete(Person).where(Person.user_id == user_id))
     db.commit()

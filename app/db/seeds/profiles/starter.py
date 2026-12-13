@@ -19,14 +19,7 @@ def build(ctx: SeedContext) -> None:
     )
     ctx.card("Aurora Platinum", "Aurora Checking", "Visa", "4821", 10, Decimal("8000"))
 
-    for name, icon, color in [
-        ("groceries", "shopping-cart", "emerald"),
-        ("restaurants", "utensils", "orange"),
-        ("housing", "house", "sky"),
-        ("streaming", "tv", "violet"),
-        ("salary", "briefcase", "emerald"),
-    ]:
-        ctx.tag(name, icon, color)
+    ctx.starter_categories()
     for name in ["Brightwave Tech", "Green Basket Market", "Nonna's Trattoria"]:
         ctx.vendor(name)
     ctx.vendor("Streamly", "https://streamly.example.com")
@@ -38,7 +31,7 @@ def build(ctx: SeedContext) -> None:
             "Salary",
             MovementType.INCOME,
             account="Aurora Checking",
-            tags=["salary"],
+            category="Salary",
             vendor="Brightwave Tech",
         )
         ctx.transaction(
@@ -46,7 +39,7 @@ def build(ctx: SeedContext) -> None:
             Decimal("2100"),
             "Rent",
             account="Aurora Checking",
-            tags=["housing"],
+            category="Rent",
         )
         for day in (3, 11, 19, 26):
             ctx.transaction(
@@ -54,7 +47,7 @@ def build(ctx: SeedContext) -> None:
                 money(ctx.rng.uniform(90, 340)),
                 "Green Basket Market",
                 card="Aurora Platinum",
-                tags=["groceries"],
+                category="Groceries",
                 vendor="Green Basket Market",
             )
         ctx.transaction(
@@ -62,7 +55,7 @@ def build(ctx: SeedContext) -> None:
             money(ctx.rng.uniform(70, 180)),
             "Dinner at Nonna's",
             card="Aurora Platinum",
-            tags=["restaurants"],
+            category="Restaurants",
             vendor="Nonna's Trattoria",
         )
 
@@ -72,7 +65,7 @@ def build(ctx: SeedContext) -> None:
         BillingCycle.monthly,
         day_of(months[0], 12),
         vendor="Streamly",
-        tags=["streaming"],
+        category="Subscriptions",
         card="Aurora Platinum",
     )
 

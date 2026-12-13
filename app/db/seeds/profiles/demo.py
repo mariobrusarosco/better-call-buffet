@@ -6,7 +6,9 @@ Every bank, merchant and amount is fictional. The year ends in the month of
 - Aurora Checking gets the salary and pays rent, utilities and the Aurora
   Platinum bill; Lumen Checking gets freelance income and pays the Lumen Gold
   bill. Bills and transfers to investments are ignored rows: they move the
-  balance but stay out of cashflow, which already counts the card purchases.
+  balance but stay out of spending, which already counts the card purchases.
+- Categories are the starter set a new account picks, so the type mappings
+  are there and imports get suggestions from the first upload.
 - Three investment accounts receive monthly contributions and get a
   month-end balance with some growth.
 - Subscriptions and installment plans have every payment due so far linked,
@@ -23,7 +25,6 @@ from app.core.utils.date import add_months
 from app.db.seeds.base import (
     Profile,
     SeedContext,
-    ViewGroup,
     day_of,
     money,
     month_end,
@@ -42,29 +43,6 @@ STOCKS = "Northstar Stocks"
 RESERVE = "Emergency Reserve"
 PLATINUM = "Aurora Platinum"
 GOLD = "Lumen Gold"
-
-TAGS = [
-    ("groceries", "shopping-cart", "emerald"),
-    ("restaurants", "utensils", "orange"),
-    ("coffee", "coffee", "amber"),
-    ("housing", "house", "sky"),
-    ("utilities", "zap", "amber"),
-    ("internet & phone", "wifi", "blue"),
-    ("transport", "car", "slate"),
-    ("fuel", "fuel", "red"),
-    ("health", "heart-pulse", "rose"),
-    ("fitness", "dumbbell", "lime"),
-    ("shopping", "shopping-bag", "fuchsia"),
-    ("gifts", "gift", "rose"),
-    ("entertainment", "film", "violet"),
-    ("streaming", "tv", "violet"),
-    ("travel", "plane", "teal"),
-    ("pets", "paw-print", "orange"),
-    ("education", "graduation-cap", "blue"),
-    ("salary", "briefcase", "emerald"),
-    ("freelance", "laptop", "teal"),
-    ("investments", "trending-up", "emerald"),
-]
 
 VENDORS = [
     "Brightwave Tech",
@@ -112,7 +90,6 @@ def build(ctx: SeedContext) -> None:
     for month in months:
         _account_movements(ctx, month, first_month=month == months[0])
     _investment_balances(ctx, months)
-    _cashflow_views(ctx)
 
 
 def _reference_data(ctx: SeedContext, opened: date) -> None:
@@ -151,8 +128,7 @@ def _reference_data(ctx: SeedContext, opened: date) -> None:
     ctx.card(PLATINUM, AURORA, "Visa", "4821", 10, Decimal("25000"))
     ctx.card(GOLD, LUMEN, "Mastercard", "7390", 5, Decimal("12000"))
 
-    for name, icon, color in TAGS:
-        ctx.tag(name, icon, color)
+    ctx.starter_categories()
     for name in VENDORS:
         ctx.vendor(name)
 
@@ -168,38 +144,46 @@ def _card_purchases(ctx: SeedContext, month: date) -> None:
     # Purchases of past invoices are paid; this month's invoice is still open.
     is_paid = month < ctx.today.replace(day=1)
 
-    def buy(when, low, high, description, card, tags, vendor):
+    def buy(when, low, high, description, card, category, vendor):
         ctx.transaction(
             when,
             money(rng.uniform(low, high)),
             description,
             card=card,
-            tags=tags,
+            category=category,
             vendor=vendor,
             is_paid=is_paid,
         )
 
     for when in _spread(ctx, month, rng.randint(6, 8)):
         store = rng.choice(["Green Basket Market", "FreshCo Supermarket"])
-        buy(when, 120, 520, store, PLATINUM, ["groceries"], store)
+        buy(when, 120, 520, store, PLATINUM, "Groceries", store)
     for when in _spread(ctx, month, rng.randint(4, 6)):
         place = rng.choice(["Nonna's Trattoria", "Sushi Kaze", "Taco Loco"])
-        buy(when, 70, 260, place, PLATINUM, ["restaurants"], place)
+        buy(when, 70, 260, place, PLATINUM, "Restaurants", place)
     for when in _spread(ctx, month, rng.randint(5, 9)):
-        buy(when, 14, 32, "Bean & Leaf Café", PLATINUM, ["coffee"], "Bean & Leaf Café")
+        buy(
+            when,
+            14,
+            32,
+            "Bean & Leaf Café",
+            PLATINUM,
+            "Restaurants",
+            "Bean & Leaf Café",
+        )
     for when in _spread(ctx, month, rng.randint(6, 10)):
-        buy(when, 16, 58, "Urban Ride", PLATINUM, ["transport"], "Urban Ride")
+        buy(when, 16, 58, "Urban Ride", PLATINUM, "Rides", "Urban Ride")
     for when in _spread(ctx, month, 2):
-        buy(when, 210, 320, "Fuel Point", PLATINUM, ["fuel"], "Fuel Point")
+        buy(when, 210, 320, "Fuel Point", PLATINUM, "Car", "Fuel Point")
     for when in _spread(ctx, month, rng.randint(1, 2)):
-        buy(when, 35, 180, "Vida Pharmacy", PLATINUM, ["health"], "Vida Pharmacy")
+        buy(when, 35, 180, "Vida Pharmacy", PLATINUM, "Pharmacy", "Vida Pharmacy")
 
     for when in _spread(ctx, month, rng.randint(1, 2)):
-        buy(when, 90, 260, "Happy Paws", GOLD, ["pets"], "Happy Paws")
+        buy(when, 90, 260, "Happy Paws", GOLD, "Pets", "Happy Paws")
     for when in _spread(ctx, month, rng.randint(1, 2)):
-        buy(when, 60, 480, "Northwind Store", GOLD, ["shopping"], "Northwind Store")
+        buy(when, 60, 480, "Northwind Store", GOLD, "Shopping", "Northwind Store")
     for when in _spread(ctx, month, rng.randint(1, 2)):
-        buy(when, 45, 120, "Cine Lux", GOLD, ["entertainment"], "Cine Lux")
+        buy(when, 45, 120, "Cine Lux", GOLD, "Going out", "Cine Lux")
 
     if month.month == 12:
         for when in _spread(ctx, month, 4):
@@ -209,7 +193,7 @@ def _card_purchases(ctx: SeedContext, month: date) -> None:
                 600,
                 "Holiday gift",
                 GOLD,
-                ["gifts", "shopping"],
+                "Gifts & donations",
                 "Northwind Store",
             )
 
@@ -220,13 +204,13 @@ def _trips_and_one_offs(ctx: SeedContext, months: List[date]) -> None:
     def on(month_number: int, day: int) -> date:
         return day_of(by_number[month_number], day)
 
-    def spend(when, amount, description, card, tags, vendor):
+    def spend(when, amount, description, card, category, vendor):
         ctx.transaction(
             when,
             Decimal(amount),
             description,
             card=card,
-            tags=tags,
+            category=category,
             vendor=vendor,
             is_paid=when < ctx.today.replace(day=1),
         )
@@ -236,7 +220,7 @@ def _trips_and_one_offs(ctx: SeedContext, months: List[date]) -> None:
         "980.00",
         "Weekend at Seaside Inn",
         PLATINUM,
-        ["travel"],
+        "Travel",
         "Seaside Inn",
     )
     spend(
@@ -244,7 +228,7 @@ def _trips_and_one_offs(ctx: SeedContext, months: List[date]) -> None:
         "690.00",
         "Data analysis course",
         GOLD,
-        ["education"],
+        "Education",
         "Bright Minds Academy",
     )
     spend(
@@ -252,7 +236,7 @@ def _trips_and_one_offs(ctx: SeedContext, months: List[date]) -> None:
         "2380.00",
         "Flights for the July trip",
         PLATINUM,
-        ["travel"],
+        "Travel",
         "SkyHigh Airlines",
     )
     spend(
@@ -260,7 +244,7 @@ def _trips_and_one_offs(ctx: SeedContext, months: List[date]) -> None:
         "3150.00",
         "Seaside Inn, 6 nights",
         PLATINUM,
-        ["travel"],
+        "Travel",
         "Seaside Inn",
     )
     for day, amount in [(19, "186.40"), (21, "242.90"), (23, "158.00")]:
@@ -269,7 +253,7 @@ def _trips_and_one_offs(ctx: SeedContext, months: List[date]) -> None:
             amount,
             "Dinner on the trip",
             PLATINUM,
-            ["travel", "restaurants"],
+            "Travel",
             "Taco Loco",
         )
 
@@ -282,7 +266,7 @@ def _subscriptions(ctx: SeedContext, first_month: date) -> None:
         monthly,
         day_of(first_month, 12),
         "Streamly",
-        ["streaming"],
+        "Subscriptions",
         card=PLATINUM,
     )
     ctx.subscription(
@@ -291,7 +275,7 @@ def _subscriptions(ctx: SeedContext, first_month: date) -> None:
         monthly,
         day_of(first_month, 3),
         "Tunewave",
-        ["streaming"],
+        "Subscriptions",
         card=GOLD,
     )
     ctx.subscription(
@@ -300,7 +284,7 @@ def _subscriptions(ctx: SeedContext, first_month: date) -> None:
         monthly,
         day_of(first_month, 10),
         "PulseFit Gym",
-        ["fitness"],
+        "Gym",
         account=LUMEN,
     )
     ctx.subscription(
@@ -309,7 +293,7 @@ def _subscriptions(ctx: SeedContext, first_month: date) -> None:
         monthly,
         day_of(first_month, 15),
         "Fibernet",
-        ["internet & phone"],
+        "Bills",
         account=LUMEN,
     )
     ctx.subscription(
@@ -318,7 +302,7 @@ def _subscriptions(ctx: SeedContext, first_month: date) -> None:
         monthly,
         day_of(first_month, 20),
         "Mobilink",
-        ["internet & phone"],
+        "Bills",
         account=AURORA,
     )
     ctx.subscription(
@@ -327,7 +311,7 @@ def _subscriptions(ctx: SeedContext, first_month: date) -> None:
         BillingCycle.quarterly,
         day_of(first_month, 1),
         "PageTurner",
-        ["education"],
+        "Education",
         card=GOLD,
     )
     ctx.subscription(
@@ -336,7 +320,7 @@ def _subscriptions(ctx: SeedContext, first_month: date) -> None:
         BillingCycle.yearly,
         day_of(add_months(first_month, 3), 20),
         "CloudVault",
-        ["streaming"],
+        "Subscriptions",
         card=PLATINUM,
     )
 
@@ -349,7 +333,7 @@ def _installment_plans(ctx: SeedContext, months: List[date]) -> None:
         day_of(months[1], 14),
         PLATINUM,
         "Pixel Hub",
-        ["shopping"],
+        "Electronics",
     )
     ctx.installment_plan(
         "Laptop",
@@ -358,7 +342,7 @@ def _installment_plans(ctx: SeedContext, months: List[date]) -> None:
         day_of(months[3], 9),
         PLATINUM,
         "Pixel Hub",
-        ["education"],
+        "Electronics",
         "For work and the data course",
     )
     ctx.installment_plan(
@@ -368,7 +352,7 @@ def _installment_plans(ctx: SeedContext, months: List[date]) -> None:
         day_of(months[8], 22),
         GOLD,
         "Casa Moderna",
-        ["housing"],
+        "Home upkeep",
     )
 
 
@@ -394,7 +378,7 @@ def _account_movements(ctx: SeedContext, month: date, first_month: bool) -> None
         "Salary",
         income,
         account=AURORA,
-        tags=["salary"],
+        category="Salary",
         vendor="Brightwave Tech",
     )
     if month.month == 12:
@@ -404,7 +388,7 @@ def _account_movements(ctx: SeedContext, month: date, first_month: bool) -> None
             "13th salary",
             income,
             account=AURORA,
-            tags=["salary"],
+            category="Salary",
             vendor="Brightwave Tech",
         )
     if rng.random() < 0.85:
@@ -414,7 +398,7 @@ def _account_movements(ctx: SeedContext, month: date, first_month: bool) -> None
             "Freelance project",
             income,
             account=LUMEN,
-            tags=["freelance"],
+            category="Extra income",
         )
 
     ctx.transaction(
@@ -422,7 +406,7 @@ def _account_movements(ctx: SeedContext, month: date, first_month: bool) -> None
         Decimal("4200"),
         "Rent",
         account=AURORA,
-        tags=["housing"],
+        category="Rent",
         vendor="Ipê Properties",
     )
     ctx.transaction(
@@ -430,7 +414,7 @@ def _account_movements(ctx: SeedContext, month: date, first_month: bool) -> None
         money(rng.uniform(180, 340)),
         "Electricity",
         account=AURORA,
-        tags=["utilities"],
+        category="Bills",
         vendor="City Power",
     )
     ctx.transaction(
@@ -438,7 +422,7 @@ def _account_movements(ctx: SeedContext, month: date, first_month: bool) -> None
         money(rng.uniform(85, 140)),
         "Water",
         account=AURORA,
-        tags=["utilities"],
+        category="Bills",
         vendor="AquaServ",
     )
 
@@ -460,7 +444,7 @@ def _account_movements(ctx: SeedContext, month: date, first_month: bool) -> None
             )
 
     # Money moving between the user's own accounts: out of checking (ignored
-    # in cashflow), into the investment.
+    # in spending), into the investment.
     contributions = [
         (AURORA, TREASURY, Decimal("3000"), 6),
         (LUMEN, RESERVE, Decimal("500"), 11),
@@ -484,7 +468,6 @@ def _account_movements(ctx: SeedContext, month: date, first_month: bool) -> None
             f"Contribution from {source}",
             MovementType.INVESTMENT,
             account=target,
-            tags=["investments"],
         )
 
     if month.month % 3 == 0:
@@ -498,13 +481,17 @@ def _account_movements(ctx: SeedContext, month: date, first_month: bool) -> None
     for when in _spread(ctx, month, rng.randint(3, 5)):
         snack = rng.choice(
             [
-                ("Street market", ["groceries"]),
-                ("Coffee to go", ["coffee"]),
-                ("Bus fare", ["transport"]),
+                ("Street market", "Groceries"),
+                ("Coffee to go", "Restaurants"),
+                ("Bus fare", "Public transit"),
             ]
         )
         ctx.transaction(
-            when, money(rng.uniform(8, 35)), snack[0], account=WALLET, tags=snack[1]
+            when,
+            money(rng.uniform(8, 35)),
+            snack[0],
+            account=WALLET,
+            category=snack[1],
         )
 
 
@@ -537,43 +524,6 @@ def _investment_balances(ctx: SeedContext, months: List[date]) -> None:
             base = balances[account] + Decimal(contributed or 0)
             balances[account] = money(float(base) * (1 + growth))
             ctx.closing_balance(account, closing, balances[account])
-
-
-def _cashflow_views(ctx: SeedContext) -> None:
-    ctx.cashflow_view(
-        "Monthly budget",
-        [
-            ViewGroup(
-                "Essentials",
-                groups=[
-                    ViewGroup(
-                        "Home", tags=["housing", "utilities", "internet & phone"]
-                    ),
-                    ViewGroup("Groceries", tags=["groceries"]),
-                    ViewGroup("Health", tags=["health", "fitness"]),
-                ],
-            ),
-            ViewGroup(
-                "Lifestyle",
-                groups=[
-                    ViewGroup("Eating out", tags=["restaurants", "coffee"]),
-                    ViewGroup("Fun", tags=["entertainment", "streaming"]),
-                    ViewGroup("Shopping", tags=["shopping", "gifts"]),
-                ],
-            ),
-            ViewGroup("Getting around", tags=["transport", "fuel"]),
-        ],
-        display_order=0,
-    )
-    ctx.cashflow_view(
-        "Travel, pets & learning",
-        [
-            ViewGroup("Travel", tags=["travel"]),
-            ViewGroup("Pets", tags=["pets"]),
-            ViewGroup("Learning", tags=["education"]),
-        ],
-        display_order=1,
-    )
 
 
 PROFILE = Profile(
