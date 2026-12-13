@@ -101,29 +101,3 @@ class ClassificationResponse(BaseModel):
     categories: List[CategoryResponse]
     groups: List[GroupResponse]
     people: List[PersonResponse]
-
-
-class TagCombination(BaseModel):
-    """A set of old tags and the transactions that had exactly that set."""
-
-    tag_names: List[str]
-    transaction_count: int
-    expense_count: int
-    income_count: int
-    sample_descriptions: List[str]
-
-
-class MappingResponse(BaseModel):
-    combinations: List[TagCombination]
-
-
-class MappingApply(BaseModel):
-    tag_names: List[str] = Field(min_length=1)
-    category_id: Optional[UUID] = None
-    person_id: Optional[UUID] = None
-
-
-class MappingApplyResponse(BaseModel):
-    updated_count: int
-    # Transactions left for later: their type doesn't fit the category
-    skipped_count: int

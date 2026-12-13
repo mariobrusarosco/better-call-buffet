@@ -1,5 +1,4 @@
 import pytest
-from sqlalchemy import text
 
 from app.core.error_handlers import ValidationError
 from app.domains.categories.schemas import (
@@ -7,7 +6,6 @@ from app.domains.categories.schemas import (
     CategoryUpdate,
     GroupCreate,
     GroupUpdate,
-    MappingApply,
     PersonCreate,
 )
 from app.domains.categories.service import CategoryService
@@ -155,77 +153,6 @@ def test_deleting_a_person_moves_their_transactions_and_me_stays(db, world, serv
 
     with pytest.raises(ValidationError):
         service.delete_person(me.id, user_id)
-
-
-def _tag(db, transaction, *names):
-    for name in names:
-        db.execute(
-            text(
-                "INSERT INTO legacy_transaction_tags (transaction_id, tag_name) "
-                "VALUES (:id, :name)"
-            ),
-            {"id": transaction.id, "name": name},
-        )
-
-
-def test_mapping_gives_exact_tag_sets_a_category_and_person(db, world, service):
-    user_id = world.user.id
-    uber = world.add(25, description="Uber trip")
-    uber_refund = world.add(5, movement_type="income", description="Uber refund")
-    home = world.add(100, description="Condo")
-    _tag(db, uber, "personal", "uber")
-    _tag(db, uber_refund, "uber", "personal")
-    _tag(db, home, "home", "personal")
-
-    combos = service.get_mapping(user_id).combinations
-    assert [(c.tag_names, c.expense_count, c.income_count) for c in combos] == [
-        (["personal", "uber"], 1, 1),
-        (["home", "personal"], 1, 0),
-    ]
-
-    transport = service.create_category(
-        CategoryCreate(name="Transport", kind="expense"), user_id
-    )
-    mother = service.create_person(PersonCreate(name="Mother"), user_id)
-    result = service.apply_mapping(
-        MappingApply(
-            tag_names=["uber", "personal"],
-            category_id=transport.id,
-            person_id=mother.id,
-        ),
-        user_id,
-    )
-
-    assert (result.updated_count, result.skipped_count) == (2, 0)
-    db.refresh(uber)
-    db.refresh(uber_refund)
-    db.refresh(home)
-    assert (uber.category_id, uber.person_id) == (transport.id, mother.id)
-    # Income with an expense category is a refund of that category.
-    assert uber_refund.category_id == transport.id
-    assert home.category_id is None
-    assert [c.tag_names for c in service.get_mapping(user_id).combinations] == [
-        ["home", "personal"]
-    ]
-
-
-def test_mapping_leaves_expenses_when_the_category_is_for_income(db, world, service):
-    user_id = world.user.id
-    expense = world.add(10)
-    income = world.add(1000, movement_type="income")
-    _tag(db, expense, "job")
-    _tag(db, income, "job")
-    salary = service.create_category(
-        CategoryCreate(name="Salary", kind="income"), user_id
-    )
-
-    result = service.apply_mapping(
-        MappingApply(tag_names=["job"], category_id=salary.id), user_id
-    )
-
-    assert (result.updated_count, result.skipped_count) == (1, 1)
-    combos = service.get_mapping(user_id).combinations
-    assert [(c.tag_names, c.expense_count) for c in combos] == [(["job"], 1)]
 
 
 def test_transactions_reject_a_category_of_the_wrong_kind(db, world, service):

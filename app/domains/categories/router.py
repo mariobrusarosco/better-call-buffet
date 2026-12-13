@@ -14,9 +14,6 @@ from app.domains.categories.schemas import (
     GroupCreate,
     GroupResponse,
     GroupUpdate,
-    MappingApply,
-    MappingApplyResponse,
-    MappingResponse,
     PersonCreate,
     PersonResponse,
     PersonUpdate,
@@ -125,21 +122,3 @@ def delete_person(
     user_id: UUID = Depends(get_current_user_id),
 ):
     CategoryService(db).delete_person(person_id, user_id, move_to)
-
-
-@router.get("/mapping", response_model=MappingResponse)
-def get_mapping(
-    db: Session = Depends(get_db_session),
-    user_id: UUID = Depends(get_current_user_id),
-):
-    """Old tag combinations still waiting for a category and a person."""
-    return CategoryService(db).get_mapping(user_id)
-
-
-@router.post("/mapping", response_model=MappingApplyResponse)
-def apply_mapping(
-    data: MappingApply,
-    db: Session = Depends(get_db_session),
-    user_id: UUID = Depends(get_current_user_id),
-):
-    return CategoryService(db).apply_mapping(data, user_id)

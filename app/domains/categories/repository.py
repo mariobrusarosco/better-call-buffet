@@ -1,11 +1,11 @@
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from sqlalchemy import func, text
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.domains.categories.models import Category, CategoryGroup, Person
-from app.domains.transactions.models import LegacyTransactionTag, Transaction
+from app.domains.transactions.models import Transaction
 
 
 def normalize_name(name: str) -> str:
@@ -142,71 +142,3 @@ class CategoryRepository:
             .all()
         )
         return {key: count for key, count in rows}
-
-    # ---- old tags mapping ----
-
-    def tag_combinations(self, user_id: UUID) -> List[Dict[str, Any]]:
-        """Each set of old tags with the live transactions that had exactly it."""
-        rows = self.db.execute(
-            text(
-                """
-                WITH sets AS (
-                    SELECT l.transaction_id,
-                           array_agg(l.tag_name ORDER BY l.tag_name) AS tag_names
-                    FROM legacy_transaction_tags l
-                    JOIN transactions t ON t.id = l.transaction_id
-                    WHERE t.user_id = :user_id AND NOT coalesce(t.is_deleted, false)
-                    GROUP BY l.transaction_id
-                )
-                SELECT s.tag_names,
-                       count(*) AS transaction_count,
-                       count(*) FILTER (WHERE t.movement_type = 'expense')
-                           AS expense_count,
-                       count(*) FILTER (WHERE t.movement_type = 'income')
-                           AS income_count,
-                       (array_agg(t.description ORDER BY t.date DESC))[1:3]
-                           AS sample_descriptions
-                FROM sets s
-                JOIN transactions t ON t.id = s.transaction_id
-                GROUP BY s.tag_names
-                ORDER BY count(*) DESC, s.tag_names
-                """
-            ),
-            {"user_id": user_id},
-        ).mappings()
-        return [dict(row) for row in rows]
-
-    def transactions_with_tags(
-        self, user_id: UUID, tag_names: Sequence[str]
-    ) -> List[Transaction]:
-        """Transactions whose old tags were exactly `tag_names`."""
-        ids = self.db.execute(
-            text(
-                """
-                SELECT l.transaction_id
-                FROM legacy_transaction_tags l
-                JOIN transactions t ON t.id = l.transaction_id
-                WHERE t.user_id = :user_id
-                GROUP BY l.transaction_id
-                HAVING array_agg(l.tag_name ORDER BY l.tag_name)
-                       = CAST(:tag_names AS varchar[])
-                """
-            ),
-            {"user_id": user_id, "tag_names": sorted(tag_names)},
-        ).scalars()
-        id_list = list(ids)
-        if not id_list:
-            return []
-        return (
-            self.db.query(Transaction)
-            .filter(Transaction.id.in_(id_list))
-            .with_for_update()
-            .all()
-        )
-
-    def forget_old_tags(self, transaction_ids: Sequence[UUID]) -> None:
-        if not transaction_ids:
-            return
-        self.db.query(LegacyTransactionTag).filter(
-            LegacyTransactionTag.transaction_id.in_(list(transaction_ids))
-        ).delete(synchronize_session=False)

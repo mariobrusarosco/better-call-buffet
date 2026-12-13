@@ -29,7 +29,7 @@ from app.domains.invoices.models import Invoice
 from app.domains.refresh_tokens.models import RefreshToken
 from app.domains.statements.models import Statement
 from app.domains.subscriptions.models import Subscription
-from app.domains.transactions.models import LegacyTransactionTag, Transaction
+from app.domains.transactions.models import Transaction
 from app.domains.users.models import User
 from app.domains.vendors.models import Vendor, VendorAlias
 

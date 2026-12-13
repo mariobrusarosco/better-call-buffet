@@ -16,13 +16,9 @@ from app.domains.categories.schemas import (
     GroupCreate,
     GroupResponse,
     GroupUpdate,
-    MappingApply,
-    MappingApplyResponse,
-    MappingResponse,
     PersonCreate,
     PersonResponse,
     PersonUpdate,
-    TagCombination,
 )
 from app.domains.transactions.constants import MovementType
 from app.domains.transactions.models import Transaction
@@ -390,65 +386,6 @@ class CategoryService:
             raise ValidationError(
                 message="Person not found", error_code="PERSON_NOT_FOUND"
             )
-
-    # ---- old tags mapping ----
-
-    def get_mapping(self, user_id: UUID) -> MappingResponse:
-        return MappingResponse(
-            combinations=[
-                TagCombination(
-                    tag_names=row["tag_names"],
-                    transaction_count=row["transaction_count"],
-                    expense_count=row["expense_count"],
-                    income_count=row["income_count"],
-                    sample_descriptions=[
-                        d for d in (row["sample_descriptions"] or []) if d
-                    ],
-                )
-                for row in self.repository.tag_combinations(user_id)
-            ]
-        )
-
-    def apply_mapping(self, data: MappingApply, user_id: UUID) -> MappingApplyResponse:
-        """Give every transaction that had exactly these old tags a category
-        and a person. Transactions whose type doesn't fit the category keep
-        their old tags, so they show up again for another choice."""
-        if not data.category_id and not data.person_id:
-            raise ValidationError(
-                message="Pick a category, a person, or both",
-                error_code="MAPPING_EMPTY",
-            )
-        category = (
-            self.get_category(data.category_id, user_id) if data.category_id else None
-        )
-        person = self.get_person(data.person_id, user_id) if data.person_id else None
-
-        updated: List[UUID] = []
-        done: List[UUID] = []
-        skipped = 0
-        for transaction in self.repository.transactions_with_tags(
-            user_id, data.tag_names
-        ):
-            if transaction.movement_type not in (
-                MovementType.EXPENSE.value,
-                MovementType.INCOME.value,
-            ):
-                # Transfers and investments take no category or person.
-                done.append(transaction.id)
-                continue
-            if category and not category_fits(category.kind, transaction.movement_type):
-                skipped += 1
-                continue
-            if category:
-                transaction.category_id = category.id
-            if person:
-                transaction.person_id = None if person.is_me else person.id
-            updated.append(transaction.id)
-            done.append(transaction.id)
-
-        self.repository.forget_old_tags(done)
-        self.db.commit()
-        return MappingApplyResponse(updated_count=len(updated), skipped_count=skipped)
 
     # ---- helpers ----
 

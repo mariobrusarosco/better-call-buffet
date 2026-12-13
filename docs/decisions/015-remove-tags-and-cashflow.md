@@ -37,7 +37,8 @@ Removed from the database by migration `3ac35745fe1a`: `tags`,
 `cashflow_views`, `cashflow_view_groups` and `cashflow_view_group_tags`.
 Before dropping them, the migration copies each transaction's tag names into
 `legacy_transaction_tags`, so the old tags can be mapped once to categories
-and people. That table is dropped when the mapping is done.
+and people. That mapping was later removed and migration `ff9fd6d6a223`
+drops the table, with the saved tag names in it.
 
 ## Alternatives
 
