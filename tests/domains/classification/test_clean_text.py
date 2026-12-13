@@ -25,6 +25,16 @@ from app.domains.classification.clean_text import clean_bank_text, fold
             "ifood",
             {"vendor_hint": "iFood", "seller": "Churrascaria do Bo"},
         ),
+        # A refund reads as the purchase it refunds
+        ("Estorno Paypal *Uber", "uber", {"payment_method": "paypal"}),
+        (
+            "Estorno de Amazonmktplc*Lojax",
+            "amazon lojax",
+            {"marketplace": "Amazon", "seller": "Lojax"},
+        ),
+        ("Reembolso - Netflix.Com", "netflix com", {}),
+        # A word that only starts like one is not a refund
+        ("Estornos Teste Ltda", "estornos teste ltda", {}),
         # Marketplaces: who sold it, and on which marketplace
         (
             "Amazonmktplc*Ambientes - Parcela 12/12",

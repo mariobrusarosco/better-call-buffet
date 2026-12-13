@@ -68,6 +68,8 @@ VENDOR_PREFIXES = {"ifd": "iFood"}
 _INSTALLMENT = re.compile(
     r"\s*-?\s*\bparc(?:ela)?s?\.?\s*(\d{1,2})\s*(?:/|de)\s*(\d{1,2})\s*$", re.I
 )
+# A refund names what it refunds: it reads as that purchase
+_REFUND = re.compile(r"^\s*(?:estorno|reembolso|refund)\b\s*(?:de\s+|-\s*)?(.+)$", re.I)
 _FEE = re.compile(r'^\s*iof\s+de\s+(?:volta\s+de\s+)?"?(.+?)"?\s*$', re.I)
 _PIX = re.compile(
     r"^\s*transfer[eê]ncia\s+(enviada|recebida)(?:\s+pelo\s+pix)?\s+(.+)$", re.I
@@ -136,6 +138,10 @@ def clean_bank_text(raw: str) -> CleanedText:
     if match:
         installment = (int(match.group(1)), int(match.group(2)))
         text = text[: match.start()]
+
+    refund = _REFUND.match(text)
+    if refund:
+        return clean_bank_text(refund.group(1))
 
     fee = _FEE.match(text)
     if fee:

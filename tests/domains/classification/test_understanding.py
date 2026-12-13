@@ -14,6 +14,8 @@ from tests.domains.sample_world import close_session, open_session
 @pytest.fixture
 def db():
     connection, outer, session = open_session()
+    # The cache is shared by every user: start from an empty one (rolled back)
+    session.query(RowKnowledge).delete()
     try:
         yield session
     finally:

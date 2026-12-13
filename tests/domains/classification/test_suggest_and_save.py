@@ -14,7 +14,11 @@ from app.core.ai.models.responses import (
 from app.core.dependencies import get_current_user_id, get_deprecated_ai_client
 from app.db.connection_and_session import get_db_session
 from app.domains.categories.models import Category
-from app.domains.classification.models import CategoryTypeMapping, ClassificationEvent
+from app.domains.classification.models import (
+    CategoryTypeMapping,
+    ClassificationEvent,
+    RowKnowledge,
+)
 from app.domains.classification.service import ClassificationService
 from app.domains.transactions.models import Transaction
 from app.domains.vendors.models import Vendor, VendorAlias
@@ -59,6 +63,8 @@ class FakeAI:
 @pytest.fixture
 def api():
     connection, outer, db = open_session()
+    # The cache is shared by every user: start from an empty one (rolled back)
+    db.query(RowKnowledge).delete()
     world = make_world(db, "suggest-save@example.test")
     ClassificationService(db).create_starter_set(world.user.id)
     ai = FakeAI()
@@ -223,7 +229,7 @@ def test_teaching_a_type_maps_it(api):
     assert response.status_code == 200, response.text
     mapping = api.db.get(CategoryTypeMapping, (api.world.user.id, "bakery"))
     assert mapping.category_id == groceries.id
-    event = api.db.query(ClassificationEvent).one()
+    event = api.db.query(ClassificationEvent).filter_by(user_id=api.world.user.id).one()
     assert event.outcome == "changed"
 
 
