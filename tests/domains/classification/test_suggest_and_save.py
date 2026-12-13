@@ -127,7 +127,7 @@ def save(api, *rows, autopilot=()):
 
 
 def test_a_fresh_account_gets_suggestions_from_the_starter_set(api):
-    uber, iof, pix, bill, amazon, unknown = suggest(
+    uber, iof, pix, bill, amazon, unknown, fund = suggest(
         api,
         ("Paypal *Uber do Brasi", {}),
         ('IOF de "Cloudflare"', {}),
@@ -135,6 +135,7 @@ def test_a_fresh_account_gets_suggestions_from_the_starter_set(api):
         ("Pagamento de fatura", {"kind": "payment"}),
         ("Amazonmktplc*Lojax", {}),
         ("Xpto Qwerty", {}),
+        ("Aplicacao Fundo Xpto", {"movement_type": "investment"}),
     )
     rides, fees = category(api, "Rides"), category(api, "Fees & interest")
 
@@ -159,6 +160,7 @@ def test_a_fresh_account_gets_suggestions_from_the_starter_set(api):
 
     assert (pix["section"], pix["category"]["id"]) == ("needs_you", None)
     assert bill["section"] == "not_spending"
+    assert fund["section"] == "not_spending"
 
     # A marketplace is decided per row: the AI's pick goes to Needs you
     assert amazon["category"]["source"] == "ai"

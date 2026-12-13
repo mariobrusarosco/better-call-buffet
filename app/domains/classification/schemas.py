@@ -78,7 +78,7 @@ class SuggestionRowIn(BaseModel):
     key: str = Field(min_length=1, max_length=100)
     description: str = Field(max_length=500)
     amount: float
-    movement_type: Literal["expense", "income", "transfer"] = "expense"
+    movement_type: Literal["expense", "income", "transfer", "investment"] = "expense"
     # Invoice rows: "purchase", "payment", "fee", ...
     kind: Optional[str] = None
 

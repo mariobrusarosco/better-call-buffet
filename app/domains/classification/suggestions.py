@@ -59,7 +59,8 @@ class _Pick:
 
 
 def _is_not_spending(row: SuggestionRowIn, reading: RowUnderstanding) -> bool:
-    if row.movement_type == "transfer" or (row.kind or "") == "payment":
+    # Money moved, not spent: transfers, investments, card bill payments
+    if row.movement_type in ("transfer", "investment") or (row.kind or "") == "payment":
         return True
     family = family_of(reading.type_key) if reading.type_key else None
     return bool(
