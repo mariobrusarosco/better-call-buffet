@@ -287,26 +287,25 @@ class TransactionService:
 
     def _validate_transaction_ownership(self, transaction_data, user_id: UUID) -> None:
         """Validate that user owns the account or credit card specified in transaction"""
+        # Both lookups return None for another user's (or a deleted) account or card
         if transaction_data.account_id:
-            try:
-                self.account_service.get_account_by_id(
-                    transaction_data.account_id, user_id
-                )
-            except NotFoundError:
+            account = self.account_service.get_account_by_id(
+                transaction_data.account_id, user_id
+            )
+            if not account:
                 raise ValidationError(
                     message=f"Account {transaction_data.account_id} not found or not accessible",
                     error_code="ACCOUNT_NOT_FOUND",
                 )
 
         if transaction_data.credit_card_id:
-            try:
-                filters = CreditCardFilters(
-                    credit_card_id=transaction_data.credit_card_id
-                )
+            filters = CreditCardFilters(credit_card_id=transaction_data.credit_card_id)
+            credit_card = (
                 self.credit_card_service.get_user_unique_credit_card_with_filters(
                     user_id, filters
                 )
-            except NotFoundError:
+            )
+            if not credit_card:
                 raise ValidationError(
                     message=f"Credit card {transaction_data.credit_card_id} not found or not accessible",
                     error_code="CREDIT_CARD_NOT_FOUND",
