@@ -1,3 +1,4 @@
+from datetime import date
 from typing import List, Literal, Optional
 from uuid import UUID
 
@@ -65,6 +66,24 @@ Source = Literal["vendor_rule", "vendor_history", "type_mapping", "ai"]
 Confidence = Literal["high", "medium", "low"]
 Section = Literal["needs_you", "suggested", "auto_filled", "not_spending"]
 Teach = Literal["once", "vendor", "type"]
+
+
+class SourceStats(BaseModel):
+    # None: nothing was suggested, the user picked (or left) the category
+    source: Optional[Source] = None
+    confidence: Optional[Confidence] = None
+    accepted: int = 0
+    changed: int = 0
+    dismissed: int = 0
+    manual: int = 0
+    total: int = 0
+
+
+class StatsResponse(BaseModel):
+    """How the suggestions did on saved rows, by where they came from."""
+
+    since: Optional[date] = None
+    rows: List[SourceStats]
 
 
 class SavedRowsResponse(BaseModel):

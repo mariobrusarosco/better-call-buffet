@@ -75,9 +75,15 @@ class RowReader:
         db: Session,
         ai_client: Optional[DeprecatedAIClient] = None,
         ai_enabled: bool = True,
+        use_cache: bool = True,
+        remember: bool = True,
     ):
         self.db = db
         self.ai_client = ai_client if ai_enabled else None
+        # A replay of new AI instructions reads every text afresh (use_cache off),
+        # and no replay writes what it read (remember off)
+        self.use_cache = use_cache
+        self.remember = remember
 
     async def read(self, descriptions: Sequence[str]) -> List[RowUnderstanding]:
         cleaned = [clean_bank_text(description) for description in descriptions]
@@ -91,7 +97,7 @@ class RowReader:
             for row, result in zip(cleaned, results)
             if result is None and row.text
         }
-        known = self._cached(list(pending))
+        known = self._cached(list(pending)) if self.use_cache else {}
         unknown = [text for text in pending if text not in known]
         read_by_ai: Dict[str, _Reading] = {}
         if unknown and self.ai_client:
@@ -176,6 +182,9 @@ class RowReader:
                     reading.type_key if reading.type_key in TYPES_BY_KEY else None
                 )
                 vendor_name = (reading.vendor_name or "").strip()[:100] or None
+                found[text] = _Reading(vendor_name, type_key)
+                if not self.remember:
+                    continue
                 # merge: another import may have read the same text meanwhile
                 self.db.merge(
                     RowKnowledge(
@@ -187,6 +196,6 @@ class RowReader:
                         model=response.model,
                     )
                 )
-                found[text] = _Reading(vendor_name, type_key)
-        self.db.commit()
+        if self.remember:
+            self.db.commit()
         return found

@@ -82,17 +82,21 @@ class SuggestionService:
         db: Session,
         ai_client: Optional[DeprecatedAIClient] = None,
         ai_enabled: bool = True,
+        use_cache: bool = True,
+        remember: bool = True,
     ):
         self.db = db
         self.ai_client = ai_client if ai_enabled else None
+        self.use_cache = use_cache
+        self.remember = remember
 
     async def suggest(
         self, request: SuggestionsRequest, user_id: UUID
     ) -> SuggestionsResponse:
         rows = request.rows
-        readings = await RowReader(self.db, self.ai_client).read(
-            [row.description for row in rows]
-        )
+        readings = await RowReader(
+            self.db, self.ai_client, use_cache=self.use_cache, remember=self.remember
+        ).read([row.description for row in rows])
         matcher = VendorMatcher(self.db, user_id)
         matches = [matcher.match(reading) for reading in readings]
 

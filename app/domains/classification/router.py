@@ -1,7 +1,8 @@
-from typing import List
+from datetime import date
+from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app.core.ai.deprecated_client import DeprecatedAIClient
@@ -11,14 +12,15 @@ from app.db.connection_and_session import get_db_session
 from app.domains.classification.models import CategoryTypeMapping
 from app.domains.classification.review import ReviewService
 from app.domains.classification.schemas import (
+    ImportKind,
     MappingResponse,
     MappingsResponse,
     MappingUpdate,
-    ImportKind,
     SavedRowsResponse,
     SaveReviewRequest,
     SaveReviewResponse,
     StarterSetResponse,
+    StatsResponse,
     SuggestionsRequest,
     SuggestionsResponse,
     TaxonomyResponse,
@@ -108,6 +110,16 @@ def save_review(
     return ReviewService(db).save(data, user_id)
 
 
+@router.get("/stats", response_model=StatsResponse)
+def stats(
+    since: Optional[date] = Query(None, description="Only rows saved from this day"),
+    db: Session = Depends(get_db_session),
+    user_id: UUID = Depends(get_current_user_id),
+):
+    """How often each source's suggestions were kept, changed or dismissed."""
+    return ClassificationService(db).stats(user_id, since)
+
+
 @router.get("/imports/{kind}/{import_id}/saved-rows", response_model=SavedRowsResponse)
 def saved_rows(
     kind: ImportKind,
@@ -115,6 +127,6 @@ def saved_rows(
     db: Session = Depends(get_db_session),
     user_id: UUID = Depends(get_current_user_id),
 ):
-    """Rows of an invoice or statement already saved, so a reopened review skips them."""
+    """Rows of an invoice or statement already saved: a reopened review skips them."""
     rows = TransactionRepository(db).saved_rows(kind, import_id, user_id)
     return SavedRowsResponse(rows=rows)

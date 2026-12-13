@@ -1,19 +1,23 @@
-from typing import List, Optional
+from datetime import date, datetime, time
+from typing import Dict, List, Optional, Tuple
 from uuid import UUID
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.error_handlers import NotFoundError, ValidationError
 from app.domains.categories.models import Category, CategoryGroup
 from app.domains.categories.repository import CategoryRepository, normalize_name
 from app.domains.categories.service import CategoryService
-from app.domains.classification.models import CategoryTypeMapping
+from app.domains.classification.models import CategoryTypeMapping, ClassificationEvent
 from app.domains.classification.repository import ClassificationRepository
 from app.domains.classification.schemas import (
     FamilyResponse,
+    SourceStats,
     StarterCategoryPreview,
     StarterGroupPreview,
     StarterSetResponse,
+    StatsResponse,
     TaxonomyResponse,
     TypeResponse,
 )
@@ -24,6 +28,9 @@ from app.domains.classification.taxonomy import (
     family_of,
     is_known_key,
 )
+
+# The order rows are suggested in: the user's own rules first, AI last
+SOURCE_ORDER = ("vendor_rule", "vendor_history", "type_mapping", "ai")
 
 
 def get_taxonomy() -> TaxonomyResponse:
@@ -123,6 +130,42 @@ class ClassificationService:
         self._done(commit)
         self.db.refresh(mapping)
         return mapping
+
+    def stats(self, user_id: UUID, since: Optional[date] = None) -> StatsResponse:
+        """Outcomes of saved rows by source and confidence, best sources first."""
+        query = self.db.query(
+            ClassificationEvent.source,
+            ClassificationEvent.confidence,
+            ClassificationEvent.outcome,
+            func.count(),
+        ).filter(ClassificationEvent.user_id == user_id)
+        if since:
+            query = query.filter(
+                ClassificationEvent.created_at >= datetime.combine(since, time.min)
+            )
+        groups: Dict[Tuple[Optional[str], Optional[str]], SourceStats] = {}
+        for source, confidence, outcome, count in query.group_by(
+            ClassificationEvent.source,
+            ClassificationEvent.confidence,
+            ClassificationEvent.outcome,
+        ):
+            row = groups.setdefault(
+                (source, confidence),
+                SourceStats(source=source, confidence=confidence),
+            )
+            if outcome in ("accepted", "changed", "dismissed", "manual"):
+                setattr(row, outcome, getattr(row, outcome) + count)
+            row.total += count
+        order = {s: i for i, s in enumerate(SOURCE_ORDER)}
+        levels = {c: i for i, c in enumerate(("high", "medium", "low"))}
+        rows = sorted(
+            groups.values(),
+            key=lambda r: (
+                order.get(r.source or "", len(order)),
+                levels.get(r.confidence or "", len(levels)),
+            ),
+        )
+        return StatsResponse(since=since, rows=rows)
 
     def _done(self, commit: bool) -> None:
         if commit:
