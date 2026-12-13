@@ -144,3 +144,19 @@ class RowReadings(BaseModel):
 
 class RowUnderstandingResponse(AIResponse):
     readings: List[RowReading] = Field(default_factory=list)
+
+
+class CategoryPick(BaseModel):
+    """The user's category the AI thinks one row belongs to."""
+    index: int = Field(description="Position of the row in the request")
+    category: Optional[str] = Field(
+        description="Exactly one of the given category names, or null"
+    )
+
+
+class CategoryPicks(BaseModel):
+    rows: List[CategoryPick]
+
+
+class CategoryPickResponse(AIResponse):
+    picks: List[CategoryPick] = Field(default_factory=list)

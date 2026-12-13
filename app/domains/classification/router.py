@@ -4,14 +4,21 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_current_user_id
+from app.core.ai.deprecated_client import DeprecatedAIClient
+from app.core.config import get_settings
+from app.core.dependencies import get_current_user_id, get_deprecated_ai_client
 from app.db.connection_and_session import get_db_session
 from app.domains.classification.models import CategoryTypeMapping
+from app.domains.classification.review import ReviewService
 from app.domains.classification.schemas import (
     MappingResponse,
     MappingsResponse,
     MappingUpdate,
+    SaveReviewRequest,
+    SaveReviewResponse,
     StarterSetResponse,
+    SuggestionsRequest,
+    SuggestionsResponse,
     TaxonomyResponse,
 )
 from app.domains.classification.service import (
@@ -19,6 +26,7 @@ from app.domains.classification.service import (
     get_starter_set,
     get_taxonomy,
 )
+from app.domains.classification.suggestions import SuggestionService
 
 router = APIRouter()
 
@@ -71,3 +79,27 @@ def create_starter_set(
     user_id: UUID = Depends(get_current_user_id),
 ):
     return _mappings(ClassificationService(db).create_starter_set(user_id))
+
+
+@router.post("/suggestions", response_model=SuggestionsResponse)
+async def suggest(
+    data: SuggestionsRequest,
+    db: Session = Depends(get_db_session),
+    user_id: UUID = Depends(get_current_user_id),
+    ai_client: DeprecatedAIClient = Depends(get_deprecated_ai_client),
+):
+    """A vendor, a category and a review section for each import row."""
+    service = SuggestionService(
+        db, ai_client, ai_enabled=get_settings().CLASSIFICATION_AI_ENABLED
+    )
+    return await service.suggest(data, user_id)
+
+
+@router.post("/save-review", response_model=SaveReviewResponse)
+def save_review(
+    data: SaveReviewRequest,
+    db: Session = Depends(get_db_session),
+    user_id: UUID = Depends(get_current_user_id),
+):
+    """Save reviewed rows with their vendors, and what the user taught."""
+    return ReviewService(db).save(data, user_id)

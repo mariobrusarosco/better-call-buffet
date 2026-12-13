@@ -26,7 +26,7 @@ class FakeAI:
         self.success = success
         self.calls = []
 
-    async def understand_rows(self, rows, type_keys, type_list):
+    async def understand_rows(self, rows, type_list):
         self.calls.append(list(rows))
         readings = [
             RowReading(index=i, vendor_name=name, type_key=key)

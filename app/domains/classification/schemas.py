@@ -1,7 +1,9 @@
 from typing import List, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
+
+from app.domains.transactions.schemas import TransactionBulkIn, TransactionBulkResponse
 
 
 class TypeResponse(BaseModel):
@@ -54,3 +56,127 @@ class StarterGroupPreview(BaseModel):
 
 class StarterSetResponse(BaseModel):
     groups: List[StarterGroupPreview]
+
+
+# ---- suggestions ----
+
+ImportKind = Literal["invoice", "statement"]
+Source = Literal["vendor_rule", "vendor_history", "type_mapping", "ai"]
+Confidence = Literal["high", "medium", "low"]
+Section = Literal["needs_you", "suggested", "auto_filled", "not_spending"]
+Teach = Literal["once", "vendor", "type"]
+
+
+class ImportRef(BaseModel):
+    kind: ImportKind
+    # The invoice or statement; null for rows not saved anywhere yet
+    id: Optional[UUID] = None
+
+
+class SuggestionRowIn(BaseModel):
+    # Echoed back, to match answers to rows
+    key: str = Field(min_length=1, max_length=100)
+    description: str = Field(max_length=500)
+    amount: float
+    movement_type: Literal["expense", "income", "transfer"] = "expense"
+    # Invoice rows: "purchase", "payment", "fee", ...
+    kind: Optional[str] = None
+
+
+class SuggestionsRequest(BaseModel):
+    import_ref: ImportRef = Field(alias="import")
+    rows: List[SuggestionRowIn] = Field(max_length=1000)
+
+    model_config = {"populate_by_name": True}
+
+
+class Understanding(BaseModel):
+    clean_text: str
+    vendor_name: Optional[str] = None
+    type_key: Optional[str] = None
+    payment_method: Optional[str] = None
+    marketplace: Optional[str] = None
+    seller: Optional[str] = None
+    counterparty: Optional[Literal["business", "person"]] = None
+    special: Optional[str] = None
+
+
+class VendorSuggestion(BaseModel):
+    id: Optional[UUID] = None
+    # For a vendor that doesn't exist yet
+    proposed_name: Optional[str] = None
+    match: Optional[Literal["alias", "name", "new"]] = None
+
+
+class CategorySuggestion(BaseModel):
+    id: Optional[UUID] = None
+    source: Optional[Source] = None
+    confidence: Optional[Confidence] = None
+    # One line saying why, e.g. "Uber's usual category"
+    reason: Optional[str] = None
+
+
+class SuggestionRowOut(BaseModel):
+    key: str
+    understanding: Understanding
+    vendor: VendorSuggestion
+    category: CategorySuggestion
+    section: Section
+    # Ask "Fill Uber automatically from now on?"
+    offer_autopilot: bool = False
+
+
+class SuggestionsResponse(BaseModel):
+    rows: List[SuggestionRowOut]
+
+
+# ---- save review ----
+
+
+class ReviewVendor(BaseModel):
+    """An existing vendor, or a new one to create."""
+
+    id: Optional[UUID] = None
+    new_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def one_of(self):
+        if bool(self.id) == bool(self.new_name):
+            raise ValueError("Give a vendor id or a new vendor name")
+        return self
+
+
+class SuggestionEcho(BaseModel):
+    """What was suggested for the row, to record what the user did with it."""
+
+    category_id: Optional[UUID] = None
+    source: Optional[Source] = None
+    confidence: Optional[Confidence] = None
+
+
+class ReviewRow(TransactionBulkIn):
+    key: str = Field(min_length=1, max_length=100)
+    vendor: Optional[ReviewVendor] = None
+    suggestion: Optional[SuggestionEcho] = None
+    teach: Optional[Teach] = None
+    # From the suggestion: what the row reads as. The bank text is learned as
+    # the vendor's alias, and "type" teaching maps type_key.
+    clean_text: Optional[str] = Field(default=None, max_length=255)
+    type_key: Optional[str] = Field(default=None, max_length=50)
+
+
+class SaveReviewRequest(BaseModel):
+    import_ref: ImportRef = Field(alias="import")
+    rows: List[ReviewRow] = Field(min_length=1, max_length=1000)
+    autopilot_vendor_ids: List[UUID] = Field(default_factory=list)
+
+    model_config = {"populate_by_name": True}
+
+
+class CreatedVendor(BaseModel):
+    id: UUID
+    name: str
+
+
+class SaveReviewResponse(TransactionBulkResponse):
+    created_vendors: List[CreatedVendor] = Field(default_factory=list)

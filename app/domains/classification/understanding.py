@@ -164,9 +164,7 @@ class RowReader:
         for start in range(0, len(texts), AI_BATCH_SIZE):
             end = start + AI_BATCH_SIZE
             batch = texts[start:end]
-            response = await self.ai_client.understand_rows(
-                batch, list(TYPES_BY_KEY), type_list
-            )
+            response = await self.ai_client.understand_rows(batch, type_list)
             if not response.success:
                 logger.warning("AI could not read rows", error=response.error)
                 continue

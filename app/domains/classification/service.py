@@ -79,9 +79,16 @@ class ClassificationService:
         return self.repository.list_mappings(user_id)
 
     def set_mapping(
-        self, user_id: UUID, taxonomy_key: str, category_id: Optional[UUID]
+        self,
+        user_id: UUID,
+        taxonomy_key: str,
+        category_id: Optional[UUID],
+        commit: bool = True,
     ) -> Optional[CategoryTypeMapping]:
-        """Point a type or family at one category, or clear it with None."""
+        """Point a type or family at one category, or clear it with None.
+
+        commit=False only flushes, for callers saving more in one transaction.
+        """
         family = family_of(taxonomy_key)
         if not family or not is_known_key(taxonomy_key):
             raise NotFoundError(
@@ -92,7 +99,7 @@ class ClassificationService:
         if category_id is None:
             if mapping:
                 self.db.delete(mapping)
-                self.db.commit()
+                self._done(commit)
             return None
 
         category = self.categories.get_category(category_id, user_id)
@@ -113,9 +120,15 @@ class ClassificationService:
                 user_id=user_id, taxonomy_key=taxonomy_key, category_id=category.id
             )
             self.db.add(mapping)
-        self.db.commit()
+        self._done(commit)
         self.db.refresh(mapping)
         return mapping
+
+    def _done(self, commit: bool) -> None:
+        if commit:
+            self.db.commit()
+        else:
+            self.db.flush()
 
     def create_starter_set(self, user_id: UUID) -> List[CategoryTypeMapping]:
         """Create the starter groups, categories and their mappings at once.

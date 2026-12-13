@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 
 from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String
@@ -53,4 +54,41 @@ class RowKnowledge(Base):
     taxonomy_version = Column(Integer, nullable=False)
     # Which model read it, to compare readings later
     model = Column(String(100), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class ClassificationEvent(Base):
+    """One saved import row: what was suggested and what the user kept.
+
+    outcome: "accepted" (kept the suggestion), "changed" (picked another),
+    "dismissed" (cleared it), "manual" (nothing was suggested).
+    """
+
+    __tablename__ = "classification_events"
+    __table_args__ = (
+        Index("ix_classification_events_user_vendor", "user_id", "vendor_id"),
+        Index("ix_classification_events_user_created", "user_id", "created_at"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    transaction_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    # "invoice" or "statement", and its id
+    import_kind = Column(String(20), nullable=False)
+    import_id = Column(UUID(as_uuid=True), nullable=True)
+    vendor_id = Column(
+        UUID(as_uuid=True), ForeignKey("vendors.id", ondelete="SET NULL"), nullable=True
+    )
+    # Ids, not foreign keys: a deleted category keeps its history
+    suggested_category_id = Column(UUID(as_uuid=True), nullable=True)
+    final_category_id = Column(UUID(as_uuid=True), nullable=True)
+    source = Column(String(20), nullable=True)
+    confidence = Column(String(10), nullable=True)
+    outcome = Column(String(10), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

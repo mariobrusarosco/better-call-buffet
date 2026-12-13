@@ -46,6 +46,8 @@ def row(raw, vendor_name=None):
         # The bank cut the name short
         ("Paypal *Uber do Brasi", None, "Uber", "alias"),
         ("Dl *Uberrides", None, "Uber", "alias"),
+        # The alias was the cut one
+        ("Uberridesbr", None, "Uber", "alias"),
         # The longest alias wins
         ("Amazon Prime - Parcela 8/12", None, "Amazon Prime", "alias"),
         ("Amazon - Parcela 7/10", None, "Amazon", "alias"),

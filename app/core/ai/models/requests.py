@@ -25,9 +25,3 @@ class FinancialParsingRequest(AIRequest):
     )
 
 
-class RowUnderstandingRequest(AIRequest):
-    """Bank texts to read: who the business is and what type it is."""
-
-    rows: List[str] = Field(description="Cleaned bank texts")
-    type_keys: List[str] = Field(description="The only type keys the answer may use")
-    type_list: str = Field(description="The type list, one 'key: label' per line")

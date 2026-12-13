@@ -3,13 +3,19 @@
 Keep this module for existing bank statement and credit card invoice parsing
 flows while newer AI client implementations evolve separately.
 """
-from typing import Dict, Any, List, Optional, Union
+from typing import Dict, Any, List, Optional, Union, cast
 import structlog
 
 from .base import BaseAIProvider
 from .providers import OpenAIProvider, OllamaProvider
-from .models.requests import FinancialParsingRequest, RowUnderstandingRequest
-from .models.responses import FinancialParsingResponse, RowUnderstandingResponse
+from .models.requests import FinancialParsingRequest
+from .models.responses import (
+    CategoryPickResponse,
+    CategoryPicks,
+    FinancialParsingResponse,
+    RowReadings,
+    RowUnderstandingResponse,
+)
 
 
 logger = structlog.get_logger(__name__)
@@ -140,40 +146,58 @@ class DeprecatedAIClient:
     
     
     async def understand_rows(
-        self,
-        rows: List[str],
-        type_keys: List[str],
-        type_list: str,
-        model: Optional[str] = None,
+        self, rows: List[str], type_list: str, model: Optional[str] = None
     ) -> RowUnderstandingResponse:
         """Read cleaned bank texts into vendor names and types from the list."""
-        request = RowUnderstandingRequest(
-            provider=self.provider_name,
-            model=model or str(self.config.get("model") or ""),
-            # The same text should always read the same way
-            temperature=0.0,
-            rows=rows,
-            type_keys=type_keys,
-            type_list=type_list,
-        )
+        from app.domains.classification.ai_prompts import get_row_understanding_prompt
+
+        model_name = model or str(self.config.get("model") or "")
         try:
-            # Both providers implement it; BaseAIProvider does not declare it
-            understand = getattr(self._provider, "understand_rows")
-            response: RowUnderstandingResponse = await understand(request)
-            return response
-        except Exception as e:
-            logger.error(
-                "Row understanding failed",
-                provider=self.provider_name,
-                model=request.model,
-                error=str(e),
+            answer = await self._structured_rows(
+                get_row_understanding_prompt(type_list), rows, RowReadings, model_name
             )
             return RowUnderstandingResponse(
                 provider=self.provider_name,
-                model=request.model,
-                success=False,
-                error=str(e),
+                model=model_name,
+                success=True,
+                readings=cast(RowReadings, answer).rows,
             )
+        except Exception as e:
+            logger.error("Row understanding failed", error=str(e))
+            return RowUnderstandingResponse(
+                provider=self.provider_name, model=model_name, success=False, error=str(e)
+            )
+
+    async def pick_categories(
+        self, rows: List[str], categories: List[str], model: Optional[str] = None
+    ) -> CategoryPickResponse:
+        """Pick one of the user's categories for rows no rule decides."""
+        from app.domains.classification.ai_prompts import get_category_pick_prompt
+
+        model_name = model or str(self.config.get("model") or "")
+        try:
+            answer = await self._structured_rows(
+                get_category_pick_prompt(categories), rows, CategoryPicks, model_name
+            )
+            return CategoryPickResponse(
+                provider=self.provider_name,
+                model=model_name,
+                success=True,
+                picks=cast(CategoryPicks, answer).rows,
+            )
+        except Exception as e:
+            logger.error("Category picking failed", error=str(e))
+            return CategoryPickResponse(
+                provider=self.provider_name, model=model_name, success=False, error=str(e)
+            )
+
+    async def _structured_rows(
+        self, system_prompt: str, rows: List[str], schema: Any, model: str
+    ) -> Any:
+        # Both providers implement it; BaseAIProvider does not declare it.
+        # Temperature 0: the same rows should always read the same way.
+        structured_rows = getattr(self._provider, "structured_rows")
+        return await structured_rows(system_prompt, rows, schema, model, 0.0)
 
     # Provider-specific methods
     def get_provider_info(self) -> Dict[str, Any]:

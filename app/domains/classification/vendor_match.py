@@ -17,8 +17,9 @@ from app.domains.vendors.models import Vendor, VendorAlias
 
 MatchKind = Literal["alias", "name", "new"]
 
-# Banks cut long names ("uber do brasi"): a text can match an alias it starts.
-# Below this many characters that is too likely to be a coincidence.
+# Banks cut long names ("uber do brasi"), so either the saved alias or the new
+# text may be the cut one. Below this many characters a cut match is too likely
+# to be a coincidence.
 MIN_CUT_LENGTH = 6
 
 
@@ -73,12 +74,13 @@ class VendorMatcher:
         for alias, vendor_id in self.aliases:
             if _starts_with(text, alias) and vendor_id in self.by_id:
                 return self.by_id[vendor_id]
-        # Cut short by the bank: only when every alias it could be agrees
-        if len(text) < MIN_CUT_LENGTH:
-            return None
+        # One of the two cut short by the bank: only when every alias it could
+        # be agrees
         candidates = {
             vendor_id
             for alias, vendor_id in self.aliases
-            if alias.startswith(text) and vendor_id in self.by_id
+            if vendor_id in self.by_id
+            and min(len(alias), len(text)) >= MIN_CUT_LENGTH
+            and (alias.startswith(text) or text.startswith(alias))
         }
         return self.by_id[candidates.pop()] if len(candidates) == 1 else None
