@@ -149,6 +149,7 @@ class SuggestionService:
                     ),
                     vendor=VendorSuggestion(
                         id=cast(UUID, vendor.id) if vendor else None,
+                        name=cast(str, vendor.name) if vendor else match.proposed_name,
                         proposed_name=match.proposed_name,
                         match=match.match,
                     ),

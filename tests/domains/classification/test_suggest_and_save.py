@@ -138,7 +138,12 @@ def test_a_fresh_account_gets_suggestions_from_the_starter_set(api):
     )
     rides, fees = category(api, "Rides"), category(api, "Fees & interest")
 
-    assert uber["vendor"] == {"id": None, "proposed_name": "Uber", "match": "new"}
+    assert uber["vendor"] == {
+        "id": None,
+        "name": "Uber",
+        "proposed_name": "Uber",
+        "match": "new",
+    }
     assert uber["category"]["id"] == str(rides.id)
     assert (uber["category"]["source"], uber["section"]) == (
         "type_mapping",

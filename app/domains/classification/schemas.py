@@ -103,6 +103,8 @@ class Understanding(BaseModel):
 
 class VendorSuggestion(BaseModel):
     id: Optional[UUID] = None
+    # The vendor's name, or the proposed name for a new one
+    name: Optional[str] = None
     # For a vendor that doesn't exist yet
     proposed_name: Optional[str] = None
     match: Optional[Literal["alias", "name", "new"]] = None
