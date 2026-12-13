@@ -107,6 +107,60 @@ class TransactionRepository:
             .first()
         )
 
+    def find_statement_row(
+        self, statement_id: UUID, statement_row: int, user_id: UUID
+    ):
+        return (
+            self.db.query(Transaction)
+            .filter(
+                Transaction.statement_id == statement_id,
+                Transaction.statement_row == statement_row,
+                Transaction.user_id == user_id,
+                Transaction.is_deleted.is_(False),
+            )
+            .first()
+        )
+
+    def _source_columns(self, source: str):
+        if source == "invoice":
+            return Transaction.invoice_id, Transaction.invoice_row
+        return Transaction.statement_id, Transaction.statement_row
+
+    def saved_rows(self, source: str, source_id: UUID, user_id: UUID) -> List[int]:
+        """Row numbers of an invoice or statement that are saved as transactions."""
+        id_column, row_column = self._source_columns(source)
+        rows = (
+            self.db.query(row_column)
+            .filter(
+                id_column == source_id,
+                row_column.isnot(None),
+                Transaction.user_id == user_id,
+                Transaction.is_deleted.is_(False),
+            )
+            .distinct()
+            .all()
+        )
+        return sorted(row for (row,) in rows)
+
+    def saved_row_counts(
+        self, source: str, source_ids: List[UUID], user_id: UUID
+    ) -> Dict[UUID, int]:
+        id_column, row_column = self._source_columns(source)
+        if not source_ids:
+            return {}
+        counts = (
+            self.db.query(id_column, func.count(func.distinct(row_column)))
+            .filter(
+                id_column.in_(source_ids),
+                row_column.isnot(None),
+                Transaction.user_id == user_id,
+                Transaction.is_deleted.is_(False),
+            )
+            .group_by(id_column)
+            .all()
+        )
+        return {source_id: count for source_id, count in counts}
+
     def move_invoice_competence(self, invoice_id, old_month, new_month):
         self.db.query(Transaction).filter(
             Transaction.invoice_id == invoice_id,

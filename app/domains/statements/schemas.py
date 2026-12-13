@@ -60,6 +60,8 @@ class StatementIn(BaseModel):
     """Input for creating a bank account statement"""
     account_id: UUID
     raw_statement: RawBankStatement  # Use specialized bank statement schema!
+    # sha256 of the uploaded file: the same file returns the same statement
+    source_hash: Optional[str] = None
 
 
 # Response schema for bank statements
@@ -83,6 +85,8 @@ class StatementResponse(BaseModel):
     is_deleted: bool
     created_at: datetime
     updated_at: datetime
+    # Rows already saved as transactions
+    saved_row_count: int = 0
 
     class Config:
         from_attributes = True

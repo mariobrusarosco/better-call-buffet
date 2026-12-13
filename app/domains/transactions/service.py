@@ -12,6 +12,7 @@ from app.domains.categories.service import CategoryService, category_fits
 from app.domains.credit_cards.schemas import CreditCardFilters
 from app.domains.credit_cards.service import CreditCardService
 from app.domains.invoices.repository import InvoiceRepository
+from app.domains.statements.repository import StatementRepository
 from app.domains.subscriptions.service import SubscriptionService
 from app.domains.transactions.constants import MovementType
 from app.domains.transactions.models import Transaction
@@ -81,6 +82,7 @@ class TransactionService:
         results = []
         successful_transactions = []
         invoice_cache: Dict[UUID, Any] = {}
+        statement_cache: Dict[UUID, Any] = {}
         source_rows: Dict[tuple, UUID] = {}
 
         for i, transaction_data in enumerate(bulk_request.transactions):
@@ -94,9 +96,17 @@ class TransactionService:
                 tx_dict["id"] = uuid.uuid4()  # Generate ID for bulk insert
 
                 self._prepare_invoice_transaction(tx_dict, user_id, invoice_cache)
-                if tx_dict.get("invoice_id"):
-                    source = (tx_dict["invoice_id"], tx_dict["invoice_row"])
-                    existing = self.repository.find_invoice_row(*source, user_id)
+                self._prepare_statement_transaction(tx_dict, user_id, statement_cache)
+                source = self._source_row(tx_dict)
+                if source:
+                    if source[0] == "invoice":
+                        existing = self.repository.find_invoice_row(
+                            source[1], source[2], user_id
+                        )
+                    else:
+                        existing = self.repository.find_statement_row(
+                            source[1], source[2], user_id
+                        )
                     existing_id = existing.id if existing else source_rows.get(source)
                     if existing_id:
                         results.append(
@@ -129,10 +139,8 @@ class TransactionService:
                     tx_dict["balance_impact"] = 0  # Default case
 
                 successful_transactions.append(tx_dict)
-                if tx_dict.get("invoice_id"):
-                    source_rows[(tx_dict["invoice_id"], tx_dict["invoice_row"])] = (
-                        tx_dict["id"]
-                    )
+                if source:
+                    source_rows[source] = tx_dict["id"]
 
                 results.append(
                     TransactionResult(
@@ -211,6 +219,36 @@ class TransactionService:
             total_failed=total_failed,
             results=results,
         )
+
+    @staticmethod
+    def _source_row(data) -> Optional[tuple]:
+        """The import row a transaction comes from: (kind, id, row), or None."""
+        if data.get("invoice_id"):
+            return ("invoice", data["invoice_id"], data["invoice_row"])
+        if data.get("statement_id"):
+            return ("statement", data["statement_id"], data["statement_row"])
+        return None
+
+    def _prepare_statement_transaction(self, data, user_id, statement_cache):
+        statement_id = data.get("statement_id")
+        if not statement_id:
+            return
+        if statement_id not in statement_cache:
+            statement_cache[statement_id] = StatementRepository(self.db).get_by_id(
+                statement_id, user_id
+            )
+        statement = statement_cache[statement_id]
+        if not statement or statement.account_id != data.get("account_id"):
+            raise ValidationError(
+                message="Statement not found or does not belong to this account",
+                error_code="STATEMENT_NOT_FOUND",
+            )
+        rows = (statement.raw_statement or {}).get("transactions", [])
+        if not 1 <= data["statement_row"] <= len(rows):
+            raise ValidationError(
+                message="Statement source row is missing or invalid",
+                error_code="INCOMPLETE_STATEMENT",
+            )
 
     def _prepare_invoice_transaction(self, data, user_id, invoice_cache=None):
         if not data.get("invoice_id"):

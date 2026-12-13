@@ -131,6 +131,8 @@ class Invoice(BaseModel):
     total_amount: Optional[float] = None
     created_at: datetime
     updated_at: datetime
+    # Rows already saved as transactions
+    saved_row_count: int = 0
 
     class Config:
         from_attributes = True

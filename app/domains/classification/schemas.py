@@ -67,6 +67,11 @@ Section = Literal["needs_you", "suggested", "auto_filled", "not_spending"]
 Teach = Literal["once", "vendor", "type"]
 
 
+class SavedRowsResponse(BaseModel):
+    # Row numbers of the import already saved as transactions
+    rows: List[int]
+
+
 class ImportRef(BaseModel):
     kind: ImportKind
     # The invoice or statement; null for rows not saved anywhere yet

@@ -5,7 +5,7 @@ import os
 import re
 import uuid
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -27,6 +27,7 @@ from app.domains.invoices.schemas import (
     InvoiceListResponse,
     PaginationMeta,
 )
+from app.domains.transactions.repository import TransactionRepository
 from app.domains.transactions.schemas import TransactionIn
 from app.domains.transactions.service import TransactionService
 
@@ -145,6 +146,18 @@ class InvoiceService:
         """Get a specific invoice by ID"""
         return self.repository.get_by_id(invoice_id, user_id)
 
+    def _with_saved_rows(self, invoices, user_id: UUID) -> List[InvoiceSchema]:
+        """Invoices as responses, with how many of their rows are saved."""
+        counts = TransactionRepository(self.repository.db).saved_row_counts(
+            "invoice", [cast(UUID, invoice.id) for invoice in invoices], user_id
+        )
+        return [
+            InvoiceSchema.model_validate(invoice).model_copy(
+                update={"saved_row_count": counts.get(cast(UUID, invoice.id), 0)}
+            )
+            for invoice in invoices
+        ]
+
     def get_user_invoices(self, user_id: UUID) -> List[Invoice]:
         """Get all invoices for a user - LEGACY METHOD"""
         return self.repository.get_all_by_user(user_id)
@@ -209,9 +222,7 @@ class InvoiceService:
             has_previous = filters.page > 1
 
             # Convert to response schemas
-            invoice_responses = [
-                InvoiceSchema.model_validate(invoice) for invoice in invoices
-            ]
+            invoice_responses = self._with_saved_rows(invoices, user_id)
 
             # Create metadata
             meta = PaginationMeta(
@@ -276,7 +287,7 @@ class InvoiceService:
             has_previous = filters.page > 1
 
             # Convert to response schemas
-            invoice_responses = [invoice for invoice in invoices]
+            invoice_responses = self._with_saved_rows(invoices, user_id)
 
             # Create metadata
             meta = PaginationMeta(
@@ -333,7 +344,7 @@ class InvoiceService:
             has_previous = filters.page > 1
 
             # Convert to response schemas
-            invoice_responses = [invoice for invoice in invoices]
+            invoice_responses = self._with_saved_rows(invoices, user_id)
 
             # Create metadata
             meta = PaginationMeta(

@@ -1,8 +1,9 @@
 import asyncio
+import hashlib
 import json
 import os
 from datetime import datetime
-from typing import Dict, Optional
+from typing import Dict, Optional, cast
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ from app.core.logging_config import get_logger
 from app.domains.accounts.service import AccountService
 from app.domains.statements.models import Statement
 from app.domains.statements.repository import StatementRepository
+from app.domains.transactions.repository import TransactionRepository
 from app.domains.statements.schemas import (
     StatementFilters,
     StatementIn,
@@ -44,11 +46,19 @@ class StatementService:
                     error_code="ACCOUNT_NOT_FOUND"
                 )
 
+            if statement_in.source_hash:
+                existing = self._existing_upload(
+                    user_id, statement_in.account_id, statement_in.source_hash
+                )
+                if existing:
+                    return existing
+
             # Prepare statement data
             statement_data = {
                 "account_id": statement_in.account_id,
                 "user_id": user_id,
                 "raw_statement": statement_in.raw_statement.model_dump(),
+                "source_hash": statement_in.source_hash,
             }
 
             # Extract and parse structured data from raw statement
@@ -66,6 +76,17 @@ class StatementService:
                 message="Failed to create statement",
                 error_code="STATEMENT_CREATION_FAILED"
             )
+
+    def _existing_upload(
+        self, user_id: UUID, account_id: UUID, source_hash: str
+    ) -> Optional[Statement]:
+        """The statement this file already created, brought back if deleted."""
+        existing = self.repository.get_by_source(user_id, account_id, source_hash)
+        if existing and existing.is_deleted:
+            existing.is_deleted = False  # type: ignore[assignment]
+            self.repository.db.commit()
+            self.repository.db.refresh(existing)
+        return existing
 
     def get_account_statements_with_filters(
         self,
@@ -104,8 +125,14 @@ class StatementService:
             has_previous = filters.page > 1
 
             # Convert to response schemas
+            counts = TransactionRepository(self.repository.db).saved_row_counts(
+                "statement", [cast(UUID, s.id) for s in statements], user_id
+            )
             statement_responses = [
-                StatementResponse.model_validate(statement) for statement in statements
+                StatementResponse.model_validate(statement).model_copy(
+                    update={"saved_row_count": counts.get(cast(UUID, statement.id), 0)}
+                )
+                for statement in statements
             ]
 
             # Create metadata
@@ -241,6 +268,13 @@ class StatementService:
                 }
             )
 
+            # The same file again returns the statement it already created, so
+            # its rows aren't imported twice, and it isn't parsed again
+            source_hash = hashlib.sha256(pdf_content).hexdigest()
+            existing = self._existing_upload(user_id, account_id, source_hash)
+            if existing:
+                return existing
+
             # Step 1: Extract text from PDF
             pdf_text = await self._extract_pdf_text(pdf_content)
             
@@ -265,7 +299,8 @@ class StatementService:
             
             statement_in = StatementIn(
                 account_id=account_id,
-                raw_statement=parsed_data
+                raw_statement=parsed_data,
+                source_hash=source_hash,
             )
             
             # Use existing create_statement method

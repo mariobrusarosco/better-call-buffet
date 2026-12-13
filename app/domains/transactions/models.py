@@ -34,6 +34,15 @@ class Transaction(Base):
     competence_month = Column(Date, nullable=True)
     invoice_id = Column(UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=True)
     invoice_row = Column(Integer, nullable=True)
+    # The bank statement row it was imported from, like invoice_id/invoice_row
+    statement_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "statements.id", name="fk_transactions_statement_id", ondelete="SET NULL"
+        ),
+        nullable=True,
+    )
+    statement_row = Column(Integer, nullable=True)
     movement_type = Column(String, nullable=False)
     account_id = Column(UUID(as_uuid=True), ForeignKey("accounts.id"), nullable=True)
     credit_card_id = Column(
@@ -131,6 +140,13 @@ class Transaction(Base):
             "invoice_row",
             unique=True,
             postgresql_where=text("is_deleted = false AND invoice_row IS NOT NULL"),
+        ),
+        Index(
+            "uq_transactions_statement_row",
+            "statement_id",
+            "statement_row",
+            unique=True,
+            postgresql_where=text("is_deleted = false AND statement_row IS NOT NULL"),
         ),
     )
 

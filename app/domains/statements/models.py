@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, String, Text
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import JSON, UUID
 from sqlalchemy.orm import relationship
 
@@ -16,6 +16,16 @@ class Statement(Base):
     Credit card invoices are stored in the 'invoices' table.
     """
     __tablename__ = "statements"
+    __table_args__ = (
+        # The same file uploaded again is the same statement
+        Index(
+            "uq_statements_source",
+            "user_id",
+            "account_id",
+            "source_hash",
+            unique=True,
+        ),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
     account_id = Column(UUID(as_uuid=True), ForeignKey("accounts.id"), nullable=False)
@@ -31,6 +41,8 @@ class Statement(Base):
     
     # Raw statement data (JSON) - stores RawBankStatement schema
     raw_statement = Column(JSON, nullable=False)
+    # sha256 of the uploaded file
+    source_hash = Column(String(64), nullable=True)
     
     # Status tracking
     is_processed = Column(Boolean, default=False)

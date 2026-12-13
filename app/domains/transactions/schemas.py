@@ -110,6 +110,8 @@ class TransactionUpdate(CompetenceMonth):
 
 class TransactionResponse(TransactionBase):
     id: UUID
+    statement_id: Optional[UUID] = None
+    statement_row: Optional[int] = None
     user_id: UUID
     is_deleted: bool = False
     created_at: datetime
@@ -278,6 +280,8 @@ class TransactionBulkIn(CompetenceMonth):
 
     invoice_id: Optional[UUID] = None
     invoice_row: Optional[int] = Field(default=None, ge=1)
+    statement_id: Optional[UUID] = None
+    statement_row: Optional[int] = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def require_invoice_source(self):
@@ -289,6 +293,10 @@ class TransactionBulkIn(CompetenceMonth):
             )
         if self.invoice_row is not None and not self.invoice_id:
             raise ValueError("invoice_row requires invoice_id")
+        if (self.statement_id is None) != (self.statement_row is None):
+            raise ValueError("statement_id and statement_row go together")
+        if self.statement_id and self.invoice_id:
+            raise ValueError("A row comes from an invoice or a statement, not both")
         return self
 
     account_id: Optional[UUID] = None

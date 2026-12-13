@@ -14,6 +14,8 @@ from app.domains.classification.schemas import (
     MappingResponse,
     MappingsResponse,
     MappingUpdate,
+    ImportKind,
+    SavedRowsResponse,
     SaveReviewRequest,
     SaveReviewResponse,
     StarterSetResponse,
@@ -27,6 +29,7 @@ from app.domains.classification.service import (
     get_taxonomy,
 )
 from app.domains.classification.suggestions import SuggestionService
+from app.domains.transactions.repository import TransactionRepository
 
 router = APIRouter()
 
@@ -103,3 +106,15 @@ def save_review(
 ):
     """Save reviewed rows with their vendors, and what the user taught."""
     return ReviewService(db).save(data, user_id)
+
+
+@router.get("/imports/{kind}/{import_id}/saved-rows", response_model=SavedRowsResponse)
+def saved_rows(
+    kind: ImportKind,
+    import_id: UUID,
+    db: Session = Depends(get_db_session),
+    user_id: UUID = Depends(get_current_user_id),
+):
+    """Rows of an invoice or statement already saved, so a reopened review skips them."""
+    rows = TransactionRepository(db).saved_rows(kind, import_id, user_id)
+    return SavedRowsResponse(rows=rows)
