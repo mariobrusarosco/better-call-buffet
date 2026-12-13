@@ -38,6 +38,22 @@ class StatementRepository:
             .first()
         )
 
+    def get_by_period(
+        self, user_id: UUID, account_id: UUID, start: datetime, end: datetime
+    ) -> Optional[Statement]:
+        return (
+            self.db.query(Statement)
+            .filter(
+                Statement.user_id == user_id,
+                Statement.account_id == account_id,
+                Statement.period_start == start,
+                Statement.period_end == end,
+                Statement.is_deleted == False,  # noqa: E712
+            )
+            .order_by(Statement.created_at)
+            .first()
+        )
+
     def get_by_id(self, statement_id: UUID, user_id: UUID) -> Optional[Statement]:
         """Get statement by ID and user"""
         return (

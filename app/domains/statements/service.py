@@ -2,8 +2,9 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 from datetime import datetime
-from typing import Dict, Optional, cast
+from typing import Dict, Optional, Tuple, cast
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -25,6 +26,21 @@ from app.core.ai.deprecated_client import DeprecatedAIClient
 
 # Configure logger for this service
 logger = get_logger(__name__)
+
+
+def period_bounds(period: str) -> Optional[Tuple[datetime, datetime]]:
+    """Start and end of a statement period: "2026-11-01 - 2026-11-30" as the
+    parser writes it now, or the older "01/11/2026 - 30/11/2026"."""
+    iso = re.findall(r"\d{4}-\d{2}-\d{2}", period)
+    if len(iso) == 2:
+        return datetime.fromisoformat(iso[0]), datetime.fromisoformat(iso[1])
+    day_first = re.findall(r"\d{2}/\d{2}/\d{4}", period)
+    if len(day_first) == 2:
+        return (
+            datetime.strptime(day_first[0], "%d/%m/%Y"),
+            datetime.strptime(day_first[1], "%d/%m/%Y"),
+        )
+    return None
 
 
 class StatementService:
@@ -64,6 +80,17 @@ class StatementService:
             # Extract and parse structured data from raw statement
             self._enrich_statement_data(statement_data, statement_in.raw_statement)
 
+            # The same period is the same statement, even from another file: a
+            # statement downloaded again from the bank never hashes the same
+            bounds = period_bounds(statement_in.raw_statement.period)
+            if bounds:
+                same_period = self.repository.get_by_period(
+                    user_id, statement_in.account_id, *bounds
+                )
+                if same_period:
+                    same_period.already_uploaded = True
+                    return same_period
+
             # Create statement
             statement = self.repository.create(statement_data)
             return statement
@@ -86,6 +113,8 @@ class StatementService:
             existing.is_deleted = False  # type: ignore[assignment]
             self.repository.db.commit()
             self.repository.db.refresh(existing)
+        if existing:
+            existing.already_uploaded = True
         return existing
 
     def get_account_statements_with_filters(
@@ -162,18 +191,11 @@ class StatementService:
 
     def _enrich_statement_data(self, statement_data: dict, raw_statement) -> None:
         try:
-            # Parse period dates if available
-            if hasattr(raw_statement, 'period') and raw_statement.period:
-                period_parts = raw_statement.period.split(' - ')
-                if len(period_parts) == 2:
-                    try:
-                        # Parse dates in format "06/02/2025 - 07/04/2025"
-                        period_start = datetime.strptime(period_parts[0].strip(), "%d/%m/%Y")
-                        period_end = datetime.strptime(period_parts[1].strip(), "%d/%m/%Y")
-                        statement_data["period_start"] = period_start
-                        statement_data["period_end"] = period_end
-                    except ValueError:
-                        logger.warning("Could not parse period dates from statement")
+            bounds = period_bounds(getattr(raw_statement, "period", "") or "")
+            if bounds:
+                statement_data["period_start"], statement_data["period_end"] = bounds
+            else:
+                logger.warning("Could not parse period dates from statement")
 
             # Extract bank statement balances (keep as strings to preserve formatting)
             statement_data["opening_balance"] = getattr(raw_statement, 'opening_balance', None)

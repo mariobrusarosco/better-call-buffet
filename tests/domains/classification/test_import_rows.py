@@ -143,14 +143,20 @@ def test_the_same_file_is_the_same_statement(api):
         ),
         api.world.user.id,
     )
+    # Another file of the same period would be the same statement too: see
+    # tests/domains/statements/test_same_statement.py
     other_file = StatementService(api.db).create_statement(
         StatementIn(
-            account_id=api.world.account.id, raw_statement=RAW, source_hash="b" * 64
+            account_id=api.world.account.id,
+            raw_statement={**RAW, "period": "2026-11-01 - 2026-11-30"},
+            source_hash="b" * 64,
         ),
         api.world.user.id,
     )
     assert again.id == api.statement.id
+    assert again.already_uploaded
     assert other_file.id != api.statement.id
+    assert not other_file.already_uploaded
 
 
 def test_a_reopened_import_knows_what_is_left(api):

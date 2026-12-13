@@ -56,3 +56,6 @@ class Statement(Base):
 
     # Relationships
     account = relationship("Account")
+
+    # Not stored: set when an upload turns out to be a statement already here
+    already_uploaded = False

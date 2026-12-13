@@ -87,6 +87,8 @@ class StatementResponse(BaseModel):
     updated_at: datetime
     # Rows already saved as transactions
     saved_row_count: int = 0
+    # The upload matched a statement already imported: same file or same period
+    already_uploaded: bool = False
 
     class Config:
         from_attributes = True
