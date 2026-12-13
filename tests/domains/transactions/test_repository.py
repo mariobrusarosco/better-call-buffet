@@ -61,22 +61,21 @@ def test_update_transaction_leaves_omitted_fields_unchanged():
 
 
 def test_bulk_update_transactions_flushes_all_rows_without_committing():
-    first = SimpleNamespace(id=uuid4(), tags=[], updated_at=None)
-    second = SimpleNamespace(id=uuid4(), tags=[], updated_at=None)
+    first = SimpleNamespace(id=uuid4(), is_paid=False, updated_at=None)
+    second = SimpleNamespace(id=uuid4(), is_paid=False, updated_at=None)
     db = MagicMock()
     repository = TransactionRepository(db)
-    tags = [SimpleNamespace(id=uuid4())]
     repository.get_by_ids = MagicMock(return_value=[first, second])
 
     result = repository.bulk_update_transactions(
         transactions=[first, second],
         user_id=uuid4(),
-        update_data={"tags": tags},
+        update_data={"is_paid": True},
     )
 
     assert result == [first, second]
-    assert first.tags == tags
-    assert second.tags == tags
+    assert first.is_paid is True
+    assert second.is_paid is True
     assert first.updated_at == second.updated_at
     db.flush.assert_called_once_with()
     db.commit.assert_not_called()

@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.dependencies import get_current_user_id
 from app.db.connection_and_session import get_db_session
 from app.domains.vendors.schemas import (
+    VendorAliasResponse,
     VendorCreate,
     VendorFilters,
     VendorListResponse,
@@ -101,3 +102,23 @@ def delete_vendor(
         return None
     except Exception as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/{vendor_id}/aliases", response_model=List[VendorAliasResponse])
+def list_vendor_aliases(
+    vendor_id: UUID,
+    db: Session = Depends(get_db_session),
+    current_user_id: UUID = Depends(get_current_user_id),
+):
+    """Bank texts that imports match to this vendor."""
+    return VendorService(db).list_aliases(vendor_id, current_user_id)
+
+
+@router.delete("/{vendor_id}/aliases/{alias_id}", status_code=204)
+def delete_vendor_alias(
+    vendor_id: UUID,
+    alias_id: UUID,
+    db: Session = Depends(get_db_session),
+    current_user_id: UUID = Depends(get_current_user_id),
+):
+    VendorService(db).delete_alias(vendor_id, alias_id, current_user_id)

@@ -1,7 +1,9 @@
 """OpenAI provider implementation"""
 import asyncio
 import os
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional, Type
+
+from pydantic import BaseModel
 
 from app.core.logging_config import get_logger
 from ..base import BaseAIProvider
@@ -136,10 +138,17 @@ class OpenAIProvider(BaseAIProvider):
             from ..models.responses import CreditCardInvoiceData, FinancialData
             
             # Truncate text to fit context
-            text = request.text
-            
+            text = request.text[:request.max_text_length]
+            if len(text) < len(request.text):
+                logger.warning(
+                    f"Invoice text truncated from {len(request.text)} "
+                    f"to {len(text)} characters"
+                )
+
             # Get credit card invoice specific prompt
-            system_prompt = get_credit_card_invoice_prompt(language=request.language)
+            system_prompt = get_credit_card_invoice_prompt(
+                language=request.language, categories=request.categories
+            )
             
             # Use OpenAI structured outputs with .parse() method
             client = self._get_client()
@@ -181,8 +190,7 @@ class OpenAIProvider(BaseAIProvider):
                 installment_options=invoice.installment_options,
                 next_due_info=invoice.next_due_info,
                 # Bank statement fields (empty for credit cards)
-                opening_balance=invoice.opening_balance,
-                payments=invoice.payments,
+                opening_balance="",
                 closing_balance="",
                 # Common fields
                 transactions=invoice.transactions
@@ -195,9 +203,10 @@ class OpenAIProvider(BaseAIProvider):
                 model=model_to_use,
                 success=True,
                 data=financial_data,
+                invoice=invoice,
                 raw_response=parsed_message.content or ""
             )
-                
+
         except Exception as e:
             logger.error(f"Credit card invoice parsing failed: {str(e)}")
             return FinancialParsingResponse(
@@ -208,6 +217,31 @@ class OpenAIProvider(BaseAIProvider):
             )
     
     
+    async def structured_rows(
+        self,
+        system_prompt: str,
+        rows: List[str],
+        schema: Type[BaseModel],
+        model: Optional[str],
+        temperature: float,
+    ) -> BaseModel:
+        """Ask about numbered rows; the answer must match `schema`. Raises on failure."""
+        numbered = "\n".join(f"{i}. {row}" for i, row in enumerate(rows))
+        response = await self._get_client().beta.chat.completions.parse(
+            model=model or self.default_model,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": numbered},
+            ],
+            response_format=schema,
+            temperature=temperature,
+            timeout=60,
+        )
+        parsed = response.choices[0].message.parsed
+        if parsed is None:
+            raise ValueError("OpenAI returned no structured answer")
+        return parsed
+
     async def health_check(self) -> bool:
         """Check if OpenAI API is available"""
         try:

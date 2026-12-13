@@ -83,7 +83,7 @@ All columns use prefix notation to avoid naming conflicts:
 | transaction_description | String | Transaction description |
 | transaction_movement_type | Enum | INCOME/EXPENSE/TRANSFER |
 | transaction_is_paid | Boolean | Payment status |
-| transaction_ignored | Boolean | Ignored in calculations |
+| transaction_ignored | Boolean | Left out of cashflow; still counts in balances |
 
 #### Account Columns
 | Column | Type | Description |

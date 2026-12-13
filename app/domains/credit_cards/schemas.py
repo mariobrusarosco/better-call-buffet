@@ -1,8 +1,7 @@
-from datetime import datetime
 from typing import List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 # Input schemas
@@ -10,10 +9,30 @@ class CreditCardIn(BaseModel):
     account_id: UUID
     name: str
     brand: str
-    due_date: datetime
+    due_day: Optional[int] = Field(default=None, ge=1, le=31)
     last_four_digits: str
     credit_limit: float = 0.0
     is_active: bool = True
+
+
+class CreditCardUpdate(BaseModel):
+    """Partial update: only the fields sent are changed."""
+
+    name: Optional[str] = Field(default=None, min_length=1)
+    brand: Optional[str] = Field(default=None, min_length=1)
+    last_four_digits: Optional[str] = Field(default=None, max_length=4)
+    credit_limit: Optional[float] = Field(default=None, ge=0)
+    # null clears the due day
+    due_day: Optional[int] = Field(default=None, ge=1, le=31)
+    is_active: Optional[bool] = None
+
+    @field_validator("name", "brand", "is_active")
+    @classmethod
+    def reject_null(cls, value):
+        # These columns are NOT NULL: they can be omitted, but not cleared
+        if value is None:
+            raise ValueError("can't be null")
+        return value
 
 
 # Response schemas
@@ -27,9 +46,10 @@ class CreditCardResponse(BaseModel):
     broker_id: UUID
     user_id: UUID
     name: str
+    brand: str
     last_four_digits: str
     credit_limit: float = 0.0
-    due_date: datetime
+    due_day: Optional[int] = None
     is_active: bool = True
     is_deleted: bool = False
     invoices: List[UUID] = []
@@ -56,15 +76,14 @@ class CreditCardFilters(BaseModel):
     account_id: Optional[UUID] = None
     card_brand: Optional[str] = None
     name_contains: Optional[str] = None  # Partial name search
-    due_date_month: Optional[int] = None  # Filter by due date month
 
     # Sorting options
-    sort_by: Optional[str] = "name"  # name, balance, due_date, created_at
+    sort_by: Optional[str] = "name"  # name, due_day, created_at
     sort_order: Optional[str] = "asc"  # asc, desc
 
 
 class CreditCardSort(BaseModel):
     """Sorting options for credit cards"""
 
-    field: str = "name"  # name, balance, due_date, created_at
+    field: str = "name"  # name, due_day, created_at
     order: str = "asc"  # asc, desc

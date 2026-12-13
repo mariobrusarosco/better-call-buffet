@@ -1,6 +1,6 @@
 # ADR 010: Flat Tags and Tag Groups
 
-**Status:** Accepted
+**Status:** Superseded by ADR 015 (tags, tag groups and cashflow views removed)
 **Date:** 2026-10-08
 **Supersedes:** ADR 009 - the tag dimension and aggregation view parts (tags,
 tag assignments and `EXISTS`-based matching stay as decided there)

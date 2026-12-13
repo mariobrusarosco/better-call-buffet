@@ -15,6 +15,7 @@ def build_service() -> BalancePointService:
     service = BalancePointService(MagicMock())
     service.repository = MagicMock()
     service.transaction_repository = MagicMock()
+    service.transaction_repository.get_oldest_transaction_date.return_value = None
     service.account_repository = MagicMock()
     return service
 
@@ -203,13 +204,35 @@ def test_save_closing_upserts_the_balance_on_that_date():
     )
 
 
-def test_save_closing_rejects_accounts_that_are_not_investments():
+def test_save_closing_works_on_any_account_type():
     service = build_investment_service(account_type="cash")
+    account_id = uuid4()
+
+    service.save_closing(account_id, uuid4(), date(2026, 1, 31), Decimal("5000.00"))
+
+    service.repository.upsert_balance_point.assert_called_once_with(
+        account_id, date(2026, 1, 31), Decimal("5000.00")
+    )
+
+
+def test_save_closing_accepts_an_overdrawn_cash_account():
+    service = build_investment_service(account_type="cash")
+    account_id = uuid4()
+
+    service.save_closing(account_id, uuid4(), date(2026, 1, 31), Decimal("-120.50"))
+
+    service.repository.upsert_balance_point.assert_called_once_with(
+        account_id, date(2026, 1, 31), Decimal("-120.50")
+    )
+
+
+def test_save_closing_rejects_a_negative_investment_balance():
+    service = build_investment_service()
 
     with pytest.raises(ValidationError) as error:
-        service.save_closing(uuid4(), uuid4(), date(2026, 1, 31), Decimal("1"))
+        service.save_closing(uuid4(), uuid4(), date(2026, 1, 31), Decimal("-1"))
 
-    assert error.value.error_code == "NOT_AN_INVESTMENT_ACCOUNT"
+    assert error.value.error_code == "NEGATIVE_INVESTMENT_BALANCE"
     service.repository.upsert_balance_point.assert_not_called()
 
 
@@ -251,4 +274,45 @@ def test_first_balance_on_an_account_without_opening_becomes_the_opening():
 
     service.repository.upsert_balance_point.assert_called_once_with(
         account_id, date(2022, 12, 31), Decimal("28799.00")
+    )
+
+
+def build_service_with_rows_since(oldest_row: date) -> BalancePointService:
+    """An account with transactions but no balance points."""
+    service = build_investment_service(account_type="cash")
+    service.repository.get_balance_points.return_value = []
+    service.transaction_repository.get_oldest_transaction_date.return_value = oldest_row
+    return service
+
+
+@pytest.mark.parametrize(
+    "closing_date", [date(2026, 9, 1), date(2026, 10, 31)], ids=["same day", "later"]
+)
+def test_a_first_balance_holding_existing_rows_gets_a_zero_opening(closing_date):
+    """Those rows are inside the closing. As the opening, every one of them
+    would count on top of it a second time."""
+    service = build_service_with_rows_since(date(2026, 9, 1))
+    account_id = uuid4()
+
+    service.save_closing(account_id, uuid4(), closing_date, Decimal("500.00"))
+
+    opening = service.repository.create_balance_point.call_args
+    assert opening.args[0]["account_id"] == account_id
+    assert opening.args[0]["date"] == date(2026, 8, 31)
+    assert opening.args[0]["balance"] == Decimal("0.00")
+    assert opening.kwargs == {"commit": False}
+    service.repository.upsert_balance_point.assert_called_once_with(
+        account_id, closing_date, Decimal("500.00")
+    )
+
+
+def test_a_first_balance_before_the_oldest_row_stays_the_opening():
+    service = build_service_with_rows_since(date(2026, 9, 1))
+    account_id = uuid4()
+
+    service.save_closing(account_id, uuid4(), date(2026, 8, 31), Decimal("500.00"))
+
+    service.repository.create_balance_point.assert_not_called()
+    service.repository.upsert_balance_point.assert_called_once_with(
+        account_id, date(2026, 8, 31), Decimal("500.00")
     )

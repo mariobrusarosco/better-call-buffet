@@ -1,5 +1,9 @@
 # Tag Groups Domain
 
+> **Removed (2026-12-08):** tags, tag groups and the cashflow views that replaced
+> them were removed from the app and the database. See
+> `docs/decisions/015-remove-tags-and-cashflow.md`. Kept for history.
+
 **Decision record:** `docs/decisions/010-flat-tags-and-tag-groups.md`
 
 ## Purpose

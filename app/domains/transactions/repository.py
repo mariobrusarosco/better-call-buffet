@@ -3,13 +3,13 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple, cast
 from uuid import UUID
 
-from sqlalchemy import Date, and_, asc, case
+from sqlalchemy import Date, DateTime, and_, asc, case
 from sqlalchemy import cast as sql_cast
 from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session, joinedload
 
+from app.domains.categories.models import Person
 from app.domains.credit_cards.models import CreditCard
-from app.domains.tags.models import Tag
 from app.domains.transactions.constants import MovementType
 from app.domains.transactions.models import Transaction
 from app.domains.transactions.schemas import TransactionFilters
@@ -36,7 +36,6 @@ class TransactionRepository:
     def _transaction_load_options(self):
         return (
             joinedload(Transaction.account),
-            joinedload(Transaction.tags),
             joinedload(Transaction.credit_card).joinedload(CreditCard.account),
             joinedload(Transaction.vendor),
             joinedload(Transaction.subscription),
@@ -108,6 +107,60 @@ class TransactionRepository:
             .first()
         )
 
+    def find_statement_row(
+        self, statement_id: UUID, statement_row: int, user_id: UUID
+    ):
+        return (
+            self.db.query(Transaction)
+            .filter(
+                Transaction.statement_id == statement_id,
+                Transaction.statement_row == statement_row,
+                Transaction.user_id == user_id,
+                Transaction.is_deleted.is_(False),
+            )
+            .first()
+        )
+
+    def _source_columns(self, source: str):
+        if source == "invoice":
+            return Transaction.invoice_id, Transaction.invoice_row
+        return Transaction.statement_id, Transaction.statement_row
+
+    def saved_rows(self, source: str, source_id: UUID, user_id: UUID) -> List[int]:
+        """Row numbers of an invoice or statement that are saved as transactions."""
+        id_column, row_column = self._source_columns(source)
+        rows = (
+            self.db.query(row_column)
+            .filter(
+                id_column == source_id,
+                row_column.isnot(None),
+                Transaction.user_id == user_id,
+                Transaction.is_deleted.is_(False),
+            )
+            .distinct()
+            .all()
+        )
+        return sorted(row for (row,) in rows)
+
+    def saved_row_counts(
+        self, source: str, source_ids: List[UUID], user_id: UUID
+    ) -> Dict[UUID, int]:
+        id_column, row_column = self._source_columns(source)
+        if not source_ids:
+            return {}
+        counts = (
+            self.db.query(id_column, func.count(func.distinct(row_column)))
+            .filter(
+                id_column.in_(source_ids),
+                row_column.isnot(None),
+                Transaction.user_id == user_id,
+                Transaction.is_deleted.is_(False),
+            )
+            .group_by(id_column)
+            .all()
+        )
+        return {source_id: count for source_id, count in counts}
+
     def move_invoice_competence(self, invoice_id, old_month, new_month):
         self.db.query(Transaction).filter(
             Transaction.invoice_id == invoice_id,
@@ -121,7 +174,7 @@ class TransactionRepository:
             self.db.commit()
             self.db.refresh(transaction)
 
-            # Reload with tag, account, card, vendor, and subscription relationships.
+            # Reload with account, card, vendor, and subscription relationships.
             transaction = (
                 self.db.query(Transaction)
                 .options(*self._transaction_load_options())
@@ -183,7 +236,9 @@ class TransactionRepository:
             .options(*self._transaction_load_options())
             .filter(
                 and_(
-                    Transaction.account_id == account_id, Transaction.user_id == user_id
+                    Transaction.account_id == account_id,
+                    Transaction.user_id == user_id,
+                    Transaction.is_deleted.is_(False),
                 )
             )
         )
@@ -227,6 +282,7 @@ class TransactionRepository:
                 and_(
                     Transaction.user_id
                     == user_id,  # Always ensure user owns transactions
+                    Transaction.is_deleted.is_(False),
                     or_(
                         # Direct account transactions
                         Transaction.account_id == account_id,
@@ -298,11 +354,22 @@ class TransactionRepository:
         # Statement membership is independent of either reporting date.
         if filters.invoice_id:
             query = query.filter(Transaction.invoice_id == filters.invoice_id)
+        competence: Any = func.coalesce(
+            Transaction.competence_month,
+            sql_cast(func.date_trunc("month", Transaction.date), Date),
+        )
         filter_date: Any = Transaction.date
         if filters.date_basis == "competence":
-            filter_date = func.coalesce(
-                Transaction.competence_month,
-                sql_cast(func.date_trunc("month", Transaction.date), Date),
+            filter_date = competence
+        elif filters.card_date_basis == "competence":
+            # Card purchases count in their invoice month, as the cashflow
+            # card_spending does; account rows keep their own date.
+            filter_date = case(
+                (
+                    Transaction.credit_card_id.isnot(None),
+                    sql_cast(competence, DateTime),
+                ),
+                else_=Transaction.date,
             )
         if filters.date_from:
             query = query.filter(filter_date >= filters.date_from)
@@ -312,18 +379,13 @@ class TransactionRepository:
         # Content filters
         if filters.movement_type:
             query = query.filter(Transaction.movement_type.in_(filters.movement_type))
-        if filters.tag_ids:
-            predicates = [
-                Transaction.tags.any(Tag.id == tag_id) for tag_id in filters.tag_ids
-            ]
-            if filters.tag_match == "any":
-                query = query.filter(or_(*predicates))
-            else:
-                for predicate in predicates:
-                    query = query.filter(predicate)
-        if filters.exclude_tag_ids:
-            for tag_id in filters.exclude_tag_ids:
-                query = query.filter(~Transaction.tags.any(Tag.id == tag_id))
+        if filters.source_ids:
+            query = query.filter(
+                or_(
+                    Transaction.account_id.in_(filters.source_ids),
+                    Transaction.credit_card_id.in_(filters.source_ids),
+                )
+            )
         if filters.description_contains:
             query = query.filter(
                 Transaction.description.ilike(f"%{filters.description_contains}%")
@@ -350,6 +412,27 @@ class TransactionRepository:
             query = query.filter(Transaction.vendor_id == filters.vendor_id)
         if filters.subscription_id:
             query = query.filter(Transaction.subscription_id == filters.subscription_id)
+
+        # Category and person. Filtering by Me also matches transactions with
+        # no person, because no person means Me.
+        if filters.category_ids or filters.uncategorized:
+            conditions = []
+            if filters.category_ids:
+                conditions.append(Transaction.category_id.in_(filters.category_ids))
+            if filters.uncategorized:
+                conditions.append(Transaction.category_id.is_(None))
+            query = query.filter(or_(*conditions))
+        if filters.person_ids:
+            picks_me = (
+                self.db.query(Person.id)
+                .filter(Person.id.in_(filters.person_ids), Person.is_me.is_(True))
+                .first()
+                is not None
+            )
+            person_match = Transaction.person_id.in_(filters.person_ids)
+            if picks_me:
+                person_match = or_(person_match, Transaction.person_id.is_(None))
+            query = query.filter(person_match)
 
         return query
 
@@ -394,7 +477,7 @@ class TransactionRepository:
         - ✅ Consistent filtering interface across domains
         - ✅ Type-safe filter validation
         - ✅ Embedded pagination handling
-        - ✅ Eager loads tag and display relationships
+        - ✅ Eager loads display relationships
         """
         # Base query for all user transactions with response relationships.
         query = (
@@ -428,8 +511,6 @@ class TransactionRepository:
                     Transaction.date >= start_date,
                     Transaction.date <= end_date,
                     Transaction.is_deleted == False,
-                    Transaction.ignored
-                    == False,  # Exclude ignored transactions from balance
                 )
             )
             .order_by(Transaction.date.asc())
@@ -446,13 +527,13 @@ class TransactionRepository:
         """Signed total of an account's transactions dated on or after
         `date_from` and before `date_to`. Either bound may be omitted.
 
-        Ignored and deleted transactions never count toward a balance.
+        Deleted transactions never count toward a balance. Ignored ones do:
+        ignoring a row only keeps it out of cashflow.
         """
         query = self.db.query(func.sum(signed_amount())).filter(
             Transaction.account_id == account_id,
             Transaction.user_id == user_id,
             Transaction.is_deleted.is_(False),
-            Transaction.ignored.is_(False),
         )
         if date_from is not None:
             query = query.filter(Transaction.date >= date_from)
@@ -460,6 +541,21 @@ class TransactionRepository:
             query = query.filter(Transaction.date < date_to)
 
         return cast(Decimal, query.scalar() or Decimal("0.00"))
+
+    def get_oldest_transaction_date(
+        self, account_id: UUID, user_id: UUID
+    ) -> Optional[date]:
+        """The day of the account's oldest transaction that isn't deleted."""
+        oldest = (
+            self.db.query(func.min(Transaction.date))
+            .filter(
+                Transaction.account_id == account_id,
+                Transaction.user_id == user_id,
+                Transaction.is_deleted.is_(False),
+            )
+            .scalar()
+        )
+        return oldest.date() if oldest else None
 
     def get_transaction_count(self, account_id: UUID, user_id: UUID) -> int:
         return (

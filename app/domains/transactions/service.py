@@ -8,11 +8,12 @@ from sqlalchemy.orm import Session
 from app.core.error_handlers import NotFoundError, ValidationError
 from app.core.logging_config import get_logger
 from app.domains.accounts.service import AccountService
+from app.domains.categories.service import CategoryService, category_fits
 from app.domains.credit_cards.schemas import CreditCardFilters
 from app.domains.credit_cards.service import CreditCardService
 from app.domains.invoices.repository import InvoiceRepository
+from app.domains.statements.repository import StatementRepository
 from app.domains.subscriptions.service import SubscriptionService
-from app.domains.tags.service import TagService
 from app.domains.transactions.constants import MovementType
 from app.domains.transactions.models import Transaction
 from app.domains.transactions.repository import TransactionRepository
@@ -41,23 +42,15 @@ class TransactionService:
         self.repository = TransactionRepository(db)
         self.account_service = AccountService(db)
         self.credit_card_service = CreditCardService(db)
-        self.tag_service = TagService(db)
         self.vendor_service = VendorService(db)
         self.subscription_service = SubscriptionService(db)
+        self.category_service = CategoryService(db)
 
     def create_transactions_bulk(
         self, transactions_data: List[Dict[str, Any]], user_id: UUID
     ) -> List[UUID]:
         try:
-            prepared = []
-            for transaction_data in transactions_data:
-                data = dict(transaction_data)
-                tag_ids = data.pop("tag_ids", [])
-                data["tags"] = self.tag_service.validate_tag_assignment(
-                    tag_ids, user_id
-                )
-                prepared.append(data)
-            return self.repository.bulk_create(prepared)
+            return self.repository.bulk_create(transactions_data)
 
         except Exception as e:
             self.db.rollback()
@@ -89,6 +82,7 @@ class TransactionService:
         results = []
         successful_transactions = []
         invoice_cache: Dict[UUID, Any] = {}
+        statement_cache: Dict[UUID, Any] = {}
         source_rows: Dict[tuple, UUID] = {}
 
         for i, transaction_data in enumerate(bulk_request.transactions):
@@ -102,9 +96,17 @@ class TransactionService:
                 tx_dict["id"] = uuid.uuid4()  # Generate ID for bulk insert
 
                 self._prepare_invoice_transaction(tx_dict, user_id, invoice_cache)
-                if tx_dict.get("invoice_id"):
-                    source = (tx_dict["invoice_id"], tx_dict["invoice_row"])
-                    existing = self.repository.find_invoice_row(*source, user_id)
+                self._prepare_statement_transaction(tx_dict, user_id, statement_cache)
+                source = self._source_row(tx_dict)
+                if source:
+                    if source[0] == "invoice":
+                        existing = self.repository.find_invoice_row(
+                            source[1], source[2], user_id
+                        )
+                    else:
+                        existing = self.repository.find_statement_row(
+                            source[1], source[2], user_id
+                        )
                     existing_id = existing.id if existing else source_rows.get(source)
                     if existing_id:
                         results.append(
@@ -117,13 +119,9 @@ class TransactionService:
                         )
                         continue
 
-                tag_ids = tx_dict.pop("tag_ids", [])
-                tx_dict["tags"] = self.tag_service.validate_tag_assignment(
-                    tag_ids, user_id
-                )
-
                 # Validate vendor and subscription
                 self._validate_vendor_and_subscription(tx_dict, user_id)
+                self._check_classification(tx_dict, user_id)
 
                 # Calculate balance impact based on movement type
                 amount = float(tx_dict["amount"])
@@ -141,10 +139,8 @@ class TransactionService:
                     tx_dict["balance_impact"] = 0  # Default case
 
                 successful_transactions.append(tx_dict)
-                if tx_dict.get("invoice_id"):
-                    source_rows[(tx_dict["invoice_id"], tx_dict["invoice_row"])] = (
-                        tx_dict["id"]
-                    )
+                if source:
+                    source_rows[source] = tx_dict["id"]
 
                 results.append(
                     TransactionResult(
@@ -224,6 +220,36 @@ class TransactionService:
             results=results,
         )
 
+    @staticmethod
+    def _source_row(data) -> Optional[tuple]:
+        """The import row a transaction comes from: (kind, id, row), or None."""
+        if data.get("invoice_id"):
+            return ("invoice", data["invoice_id"], data["invoice_row"])
+        if data.get("statement_id"):
+            return ("statement", data["statement_id"], data["statement_row"])
+        return None
+
+    def _prepare_statement_transaction(self, data, user_id, statement_cache):
+        statement_id = data.get("statement_id")
+        if not statement_id:
+            return
+        if statement_id not in statement_cache:
+            statement_cache[statement_id] = StatementRepository(self.db).get_by_id(
+                statement_id, user_id
+            )
+        statement = statement_cache[statement_id]
+        if not statement or statement.account_id != data.get("account_id"):
+            raise ValidationError(
+                message="Statement not found or does not belong to this account",
+                error_code="STATEMENT_NOT_FOUND",
+            )
+        rows = (statement.raw_statement or {}).get("transactions", [])
+        if not 1 <= data["statement_row"] <= len(rows):
+            raise ValidationError(
+                message="Statement source row is missing or invalid",
+                error_code="INCOMPLETE_STATEMENT",
+            )
+
     def _prepare_invoice_transaction(self, data, user_id, invoice_cache=None):
         if not data.get("invoice_id"):
             if data.get("invoice_row"):
@@ -248,12 +274,11 @@ class TransactionService:
                 message="Invoice not found or does not belong to this card",
                 error_code="INVOICE_NOT_FOUND",
             )
-        audit = invoice.raw_invoice.get("import_audit") or {}
         rows = invoice.raw_invoice.get("transactions", [])
         row = data.get("invoice_row")
-        if audit.get("status") != "reconciled" or not row or not 1 <= row <= len(rows):
+        if not row or not 1 <= row <= len(rows):
             raise ValidationError(
-                message="Invoice must be completely parsed and reconciled before saving",
+                message="Invoice source row is missing or invalid",
                 error_code="INCOMPLETE_INVOICE",
             )
         data["competence_month"] = (
@@ -262,26 +287,25 @@ class TransactionService:
 
     def _validate_transaction_ownership(self, transaction_data, user_id: UUID) -> None:
         """Validate that user owns the account or credit card specified in transaction"""
+        # Both lookups return None for another user's (or a deleted) account or card
         if transaction_data.account_id:
-            try:
-                self.account_service.get_account_by_id(
-                    transaction_data.account_id, user_id
-                )
-            except NotFoundError:
+            account = self.account_service.get_account_by_id(
+                transaction_data.account_id, user_id
+            )
+            if not account:
                 raise ValidationError(
                     message=f"Account {transaction_data.account_id} not found or not accessible",
                     error_code="ACCOUNT_NOT_FOUND",
                 )
 
         if transaction_data.credit_card_id:
-            try:
-                filters = CreditCardFilters(
-                    credit_card_id=transaction_data.credit_card_id
-                )
+            filters = CreditCardFilters(credit_card_id=transaction_data.credit_card_id)
+            credit_card = (
                 self.credit_card_service.get_user_unique_credit_card_with_filters(
                     user_id, filters
                 )
-            except NotFoundError:
+            )
+            if not credit_card:
                 raise ValidationError(
                     message=f"Credit card {transaction_data.credit_card_id} not found or not accessible",
                     error_code="CREDIT_CARD_NOT_FOUND",
@@ -293,8 +317,8 @@ class TransactionService:
         subscription_id = data.get("subscription_id")
 
         if subscription_id:
-            # Ownership check only: the transaction keeps its own vendor and
-            # tags, the subscription's are never copied onto it.
+            # Ownership check only: the transaction keeps its own vendor, the
+            # subscription's is never copied onto it.
             try:
                 self.subscription_service.get_subscription(subscription_id, user_id)
             except NotFoundError:
@@ -319,13 +343,10 @@ class TransactionService:
         transaction_data = transaction.model_dump()
         transaction_data["user_id"] = user_id
         self._prepare_invoice_transaction(transaction_data, user_id)
-        tag_ids = transaction_data.pop("tag_ids", [])
-        transaction_data["tags"] = self.tag_service.validate_tag_assignment(
-            tag_ids, user_id
-        )
 
         # Validate vendor and subscription
         self._validate_vendor_and_subscription(transaction_data, user_id)
+        self._check_classification(transaction_data, user_id)
 
         # Calculate balance impact based on movement type
         amount = float(transaction_data["amount"])
@@ -688,6 +709,12 @@ class TransactionService:
 
         self._validate_update_references(update_data, user_id)
 
+        if self._touches_classification(update_data):
+            current_transaction = self.repository.get_by_id(transaction_id, user_id)
+            if not current_transaction:
+                raise HTTPException(status_code=404, detail="Transaction not found")
+            self._check_classification(update_data, user_id, current_transaction)
+
         if "account_id" in update_data or "credit_card_id" in update_data:
             current_transaction = self.repository.get_by_id(transaction_id, user_id)
             if not current_transaction:
@@ -726,9 +753,21 @@ class TransactionService:
                 for transaction in transactions:
                     self._validate_resulting_target(transaction, update_data)
 
-            updated_transactions = self.repository.bulk_update_transactions(
-                transactions, user_id, update_data
-            )
+            if self._touches_classification(update_data):
+                updated_transactions = []
+                for transaction in transactions:
+                    # Each row may keep or lose its category differently.
+                    row_data = dict(update_data)
+                    self._check_classification(row_data, user_id, transaction)
+                    updated_transactions.extend(
+                        self.repository.bulk_update_transactions(
+                            [transaction], user_id, row_data
+                        )
+                    )
+            else:
+                updated_transactions = self.repository.bulk_update_transactions(
+                    transactions, user_id, update_data
+                )
             response_transactions = [
                 TransactionResponse.model_validate(transaction)
                 for transaction in updated_transactions
@@ -745,15 +784,45 @@ class TransactionService:
             self.db.rollback()
             raise
 
+    @staticmethod
+    def _touches_classification(update_data: Dict[str, Any]) -> bool:
+        return bool({"category_id", "person_id", "movement_type"} & set(update_data))
+
+    def _check_classification(
+        self,
+        data: Dict[str, Any],
+        user_id: UUID,
+        current: Optional[Transaction] = None,
+    ) -> None:
+        """Check the category and person a transaction ends up with.
+
+        When only the type changes and the current category no longer fits
+        it (an income category on what is now an expense), the category is
+        dropped and the transaction becomes uncategorized.
+        """
+        movement_type = data.get(
+            "movement_type", current.movement_type if current else None
+        )
+        if isinstance(movement_type, MovementType):
+            movement_type = movement_type.value
+        category_id = (
+            data.get("category_id")
+            if current is None or "category_id" in data
+            else None
+        )
+        if current is not None and "category_id" not in data and current.category_id:
+            category = self.category_service.repository.get_category(
+                current.category_id, user_id
+            )
+            if category and not category_fits(category.kind, movement_type):
+                data["category_id"] = None
+        self.category_service.check_transaction_classification(
+            user_id, movement_type, category_id, data.get("person_id")
+        )
+
     def _validate_update_references(
         self, update_data: Dict[str, Any], user_id: UUID
     ) -> None:
-        if "tag_ids" in update_data:
-            tag_ids = update_data.pop("tag_ids") or []
-            update_data["tags"] = self.tag_service.validate_tag_assignment(
-                tag_ids, user_id
-            )
-
         account_id = update_data.get("account_id")
         if account_id:
             account = self.account_service.get_account_by_id(account_id, user_id)

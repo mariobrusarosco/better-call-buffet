@@ -5,7 +5,6 @@ Orchestrates export and import operations, managing business logic
 and coordinating between repository, CSV handler, and other components.
 """
 
-import json
 import logging
 import os
 import tempfile
@@ -200,7 +199,7 @@ class DataTransferService:
                 row["credit_card_brand"] = card.brand
                 row["credit_card_last_four"] = card.last_four_digits
                 row["credit_card_limit"] = card.credit_limit
-                row["credit_card_due_date"] = card.due_date
+                row["credit_card_due_date"] = card.due_day
 
             # Add transfer information
             if (
@@ -210,10 +209,6 @@ class DataTransferService:
                 row["from_account_name"] = account_map[transaction.from_account_id].name
             if transaction.to_account_id and transaction.to_account_id in account_map:
                 row["to_account_name"] = account_map[transaction.to_account_id].name
-
-            row["tag_names"] = json.dumps(
-                [tag.name for tag in transaction.tags], ensure_ascii=False
-            )
 
             # Add vendor information
             if transaction.vendor_id:
@@ -293,7 +288,6 @@ class DataTransferService:
                 "brokers": len(entities.get("brokers", set())),
                 "accounts": len(entities.get("accounts", set())),
                 "credit_cards": len(entities.get("credit_cards", set())),
-                "tags": len(entities.get("tags", set())),
                 "vendors": len(entities.get("vendors", set())),
                 "subscriptions": len(entities.get("subscriptions", set())),
                 "transactions": len(rows),
@@ -424,7 +418,6 @@ class DataTransferService:
             "brokers": {},
             "accounts": {},
             "credit_cards": {},
-            "tags": {},
             "vendors": {},
             "subscriptions": {},
             "installment_plans": {},
@@ -474,12 +467,6 @@ class DataTransferService:
             entity_map["credit_cards"][card_name] = card.id
             if self.db.new and card in self.db.new:
                 entity_map["stats"].credit_cards += 1
-
-        for tag_name in entities.get("tags", set()):
-            tag = self.repository.find_or_create_tag(user_id, tag_name)
-            entity_map["tags"][tag_name] = tag
-            if self.db.new and tag in self.db.new:
-                entity_map["stats"].tags += 1
 
         # Create vendors
         for vendor_name in entities.get("vendors", set()):
@@ -589,14 +576,6 @@ class DataTransferService:
                     to_key = (to_account, broker_name)
                     to_account_id = entity_map["accounts"].get(to_key)
 
-                tags = [
-                    entity_map["tags"][tag_name]
-                    for tag_name in self.csv_handler.parse_tag_names(
-                        row.get("tag_names")
-                    )
-                    if tag_name in entity_map["tags"]
-                ]
-
                 # Resolve vendor
                 vendor_id = None
                 if vendor_name := row.get("vendor_name"):
@@ -619,7 +598,6 @@ class DataTransferService:
                     credit_card_id=credit_card_id,
                     from_account_id=from_account_id,
                     to_account_id=to_account_id,
-                    tags=tags,
                     vendor_id=vendor_id,
                     subscription_id=subscription_id,
                     is_paid=row.get("transaction_is_paid", True),

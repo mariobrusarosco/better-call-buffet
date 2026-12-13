@@ -69,9 +69,6 @@ class InstallmentPlan(Base):
     # Relationships
     user = relationship("User", foreign_keys=[user_id])
     vendor = relationship("Vendor", foreign_keys=[vendor_id])
-    tags = relationship(
-        "Tag", secondary="installment_plan_tags", back_populates="installment_plans"
-    )
     credit_card = relationship("CreditCard", foreign_keys=[credit_card_id])
     installments = relationship(
         "Installment", back_populates="plan", cascade="all, delete-orphan"

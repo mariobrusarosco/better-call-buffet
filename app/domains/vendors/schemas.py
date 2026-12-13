@@ -19,11 +19,17 @@ class VendorUpdate(BaseModel):
     name: Optional[str] = None
     logo_url: Optional[str] = None
     website: Optional[str] = None
+    # null clears it, and turns autopilot off
+    usual_category_id: Optional[UUID] = None
+    # Needs a usual category
+    autopilot: Optional[bool] = None
 
 
 class VendorResponse(VendorBase):
     id: UUID
     user_id: UUID
+    usual_category_id: Optional[UUID] = None
+    autopilot: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -59,6 +65,14 @@ class VendorListMeta(BaseModel):
 class VendorListResponse(BaseModel):
     data: List[VendorUsageResponse]
     meta: VendorListMeta
+
+    class Config:
+        from_attributes = True
+
+
+class VendorAliasResponse(BaseModel):
+    id: UUID
+    alias: str
 
     class Config:
         from_attributes = True

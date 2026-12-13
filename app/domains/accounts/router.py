@@ -12,6 +12,7 @@ from app.domains.accounts.schemas import (
     Account,
     AccountCreateIn,
     AccountType,
+    AccountUpdate,
     AccountWithBalance,
 )
 from app.domains.accounts.service import AccountService
@@ -127,6 +128,25 @@ def get_account_endpoint(
     return account
 
 
+@router.patch("/{account_id}", response_model=AccountWithBalance)
+def update_account_endpoint(
+    account_id: UUID,
+    account_update: AccountUpdate,
+    db: Session = Depends(get_db_session),
+    current_user_id: UUID = Depends(get_current_user_id),
+):
+    """Update an account's name, description or active status"""
+    service = AccountService(db)
+    try:
+        account = service.update_account(account_id, account_update, current_user_id)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    return account
+
+
 @router.get("/{account_id}/transactions", response_model=TransactionListResponse)
 def get_account_transactions_endpoint(
     account_id: UUID,
@@ -142,20 +162,32 @@ def get_account_transactions_endpoint(
     date_to: Optional[datetime] = Query(
         None, description="Filter transactions to this date"
     ),
+    card_date_basis: Literal["transaction", "competence"] = Query(
+        "transaction",
+        description="competence: credit card rows match the range by invoice month",
+    ),
     movement_type: Optional[List[str]] = Query(
         None, description="Filter by movement type (income/expense)"
     ),
-    tag_ids: Optional[List[UUID]] = Query(None, description="Filter by tag IDs"),
-    exclude_tag_ids: Optional[List[UUID]] = Query(
-        None, description="Exclude transactions with these tags"
+    source_ids: Optional[List[UUID]] = Query(
+        None,
+        description="Only transactions of these accounts or credit cards (the account's own id for its direct rows)",
     ),
-    tag_match: Literal["all", "any"] = Query("all"),
     description_contains: Optional[str] = Query(
         None, description="Filter by description (partial match)"
     ),
     amount_min: Optional[float] = Query(None, description="Filter by minimum amount"),
     amount_max: Optional[float] = Query(None, description="Filter by maximum amount"),
     is_paid: Optional[bool] = Query(None, description="Filter by payment status"),
+    category_ids: Optional[List[UUID]] = Query(
+        None, description="Only these categories"
+    ),
+    uncategorized: Optional[bool] = Query(
+        None, description="true: also (or only) transactions with no category"
+    ),
+    person_ids: Optional[List[UUID]] = Query(
+        None, description="Only these people; Me also matches no person"
+    ),
     sort_by: Optional[str] = Query(
         "date", description="Sort field: date, amount, created_at"
     ),
@@ -202,14 +234,16 @@ def get_account_transactions_endpoint(
             per_page=per_page,
             date_from=date_from,
             date_to=date_to,
+            card_date_basis=card_date_basis,
             movement_type=final_movement_type,
-            tag_ids=tag_ids,
-            exclude_tag_ids=exclude_tag_ids,
-            tag_match=tag_match,
+            source_ids=source_ids,
             description_contains=description_contains,
             amount_min=amount_min,
             amount_max=amount_max,
             is_paid=is_paid,
+            category_ids=category_ids,
+            uncategorized=uncategorized,
+            person_ids=person_ids,
             sort_by=sort_by,
             sort_order=sort_order,
         )

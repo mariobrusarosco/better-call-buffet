@@ -162,7 +162,6 @@ class EntityCreationStats(BaseModel):
     brokers: int = Field(default=0)
     accounts: int = Field(default=0)
     credit_cards: int = Field(default=0)
-    tags: int = Field(default=0)
     vendors: int = Field(default=0)
     subscriptions: int = Field(default=0)
     installment_plans: int = Field(default=0)

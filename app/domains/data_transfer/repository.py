@@ -22,7 +22,6 @@ from app.domains.installments.models import Installment, InstallmentPlan
 from app.domains.invoices.models import Invoice
 from app.domains.statements.models import Statement
 from app.domains.subscriptions.models import Subscription
-from app.domains.tags.models import Tag
 from app.domains.transactions.models import Transaction
 
 # Import all required models
@@ -82,11 +81,6 @@ class DataTransferRepository:
             card_query = card_query.filter(CreditCard.is_deleted == False)
         data["credit_cards"] = card_query.all()
 
-        tag_query = self.db.query(Tag).filter(Tag.user_id == user_id)
-        if not include_deleted:
-            tag_query = tag_query.filter(Tag.is_active == True)
-        data["tags"] = tag_query.all()
-
         # Fetch vendors
         data["vendors"] = self.db.query(Vendor).filter(Vendor.user_id == user_id).all()
 
@@ -98,9 +92,7 @@ class DataTransferRepository:
             subscription_query = subscription_query.filter(
                 Subscription.is_active == True
             )
-        data["subscriptions"] = subscription_query.options(
-            selectinload(Subscription.tags)
-        ).all()
+        data["subscriptions"] = subscription_query.all()
 
         # Fetch installment plans
         installment_plan_query = self.db.query(InstallmentPlan).filter(
@@ -112,7 +104,6 @@ class DataTransferRepository:
             )
         data["installment_plans"] = installment_plan_query.options(
             selectinload(InstallmentPlan.installments),
-            selectinload(InstallmentPlan.tags),
         ).all()
 
         # Fetch transactions with date filtering
@@ -133,7 +124,6 @@ class DataTransferRepository:
         # Note: account relationship is not defined in model, will fetch separately if needed
         transaction_query = transaction_query.options(
             joinedload(Transaction.credit_card),
-            selectinload(Transaction.tags),
             joinedload(Transaction.vendor),
             joinedload(Transaction.subscription),
             joinedload(Transaction.installment),
@@ -162,9 +152,6 @@ class DataTransferRepository:
             .count(),
             "credit_cards": self.db.query(CreditCard)
             .filter(CreditCard.user_id == user_id, CreditCard.is_deleted == False)
-            .count(),
-            "tags": self.db.query(Tag)
-            .filter(Tag.user_id == user_id, Tag.is_active == True)
             .count(),
             "vendors": self.db.query(Vendor).filter(Vendor.user_id == user_id).count(),
             "subscriptions": self.db.query(Subscription)
@@ -278,7 +265,7 @@ class DataTransferRepository:
         brand: Optional[str] = None,
         last_four_digits: Optional[str] = None,
         credit_limit: Optional[Decimal] = None,
-        due_date: Optional[int] = None,
+        due_day: Optional[int] = None,
     ) -> CreditCard:
         """
         Find existing credit card or create new one.
@@ -291,7 +278,7 @@ class DataTransferRepository:
             brand: Card brand (Visa, Mastercard, etc.)
             last_four_digits: Last 4 digits of card
             credit_limit: Credit limit
-            due_date: Monthly due date (1-31)
+            due_day: Day of the month the invoice is due (1-31)
 
         Returns:
             CreditCard instance (existing or new)
@@ -320,7 +307,7 @@ class DataTransferRepository:
             name=name,
             brand=brand or "",
             last_four_digits=last_four_digits or "",
-            due_date=due_date,
+            due_day=due_day,
             credit_limit=credit_limit or Decimal("0"),
             current_balance=Decimal("0"),
             available_credit=credit_limit or Decimal("0"),
@@ -330,30 +317,6 @@ class DataTransferRepository:
         self.db.add(card)
         logger.info(f"Created new credit card: {name}")
         return card
-
-    def find_or_create_tag(self, user_id: UUID, name: str) -> Tag:
-        normalized_name = name.strip().casefold()
-        existing = (
-            self.db.query(Tag)
-            .filter(
-                Tag.user_id == user_id,
-                Tag.normalized_name == normalized_name,
-            )
-            .first()
-        )
-        if existing:
-            return existing
-
-        tag = Tag(
-            id=uuid4(),
-            user_id=user_id,
-            name=name.strip(),
-            normalized_name=normalized_name,
-            is_active=True,
-        )
-        self.db.add(tag)
-        logger.info(f"Created new tag: {name}")
-        return tag
 
     def find_or_create_vendor(
         self, user_id: UUID, name: str, website: Optional[str] = None
@@ -393,7 +356,6 @@ class DataTransferRepository:
         user_id: UUID,
         name: str,
         vendor_id: Optional[UUID] = None,
-        tags: Optional[List[Tag]] = None,
         amount: Optional[Decimal] = None,
         billing_cycle: Optional[str] = None,
         next_due_date: Optional[date] = None,
@@ -406,7 +368,6 @@ class DataTransferRepository:
             user_id: User UUID
             name: Subscription name
             vendor_id: Optional vendor ID
-            tags: Optional tag templates
             amount: Subscription amount
             billing_cycle: Billing cycle (monthly, yearly, etc.)
             next_due_date: Next due date
@@ -447,7 +408,6 @@ class DataTransferRepository:
             id=uuid4(),
             user_id=user_id,
             vendor_id=vendor_id,
-            tags=tags or [],
             name=name,
             amount=amount or Decimal("0"),
             billing_cycle=billing_cycle or "monthly",
@@ -465,7 +425,6 @@ class DataTransferRepository:
         total_amount: Decimal,
         installment_count: int,
         vendor_id: Optional[UUID] = None,
-        tags: Optional[List[Tag]] = None,
         credit_card_id: Optional[UUID] = None,
         start_date: Optional[date] = None,
     ) -> InstallmentPlan:
@@ -478,7 +437,6 @@ class DataTransferRepository:
             total_amount: Total amount
             installment_count: Number of installments
             vendor_id: Optional vendor ID
-            tags: Optional tag templates
             credit_card_id: Optional credit card ID
             start_date: Plan start date
 
@@ -505,7 +463,6 @@ class DataTransferRepository:
             id=uuid4(),
             user_id=user_id,
             vendor_id=vendor_id,
-            tags=tags or [],
             credit_card_id=credit_card_id,
             name=name,
             description="",
@@ -530,7 +487,6 @@ class DataTransferRepository:
         credit_card_id: Optional[UUID] = None,
         from_account_id: Optional[UUID] = None,
         to_account_id: Optional[UUID] = None,
-        tags: Optional[List[Tag]] = None,
         vendor_id: Optional[UUID] = None,
         subscription_id: Optional[UUID] = None,
         installment_id: Optional[UUID] = None,
@@ -551,7 +507,6 @@ class DataTransferRepository:
             credit_card_id: Optional credit card ID
             from_account_id: Optional source account ID (for transfers)
             to_account_id: Optional destination account ID (for transfers)
-            tags: Optional transaction tags
             vendor_id: Optional vendor ID
             subscription_id: Optional subscription ID
             installment_id: Optional installment ID
@@ -597,7 +552,6 @@ class DataTransferRepository:
             amount=amount,
             description=description,
             movement_type=movement_type,
-            tags=tags or [],
             vendor_id=vendor_id,
             subscription_id=subscription_id,
             installment_id=installment_id,

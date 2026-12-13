@@ -19,5 +19,9 @@ class FinancialParsingRequest(AIRequest):
     document_type: str = Field(description="Type of document: invoice, statement, etc.")
     language: str = Field(default="pt", description="Document language")
     max_text_length: int = Field(default=12000, description="Max text length to process")
+    categories: List[str] = Field(
+        default_factory=list,
+        description="The user's own category names, offered as suggestions",
+    )
 
 

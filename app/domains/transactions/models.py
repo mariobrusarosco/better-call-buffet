@@ -34,6 +34,15 @@ class Transaction(Base):
     competence_month = Column(Date, nullable=True)
     invoice_id = Column(UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=True)
     invoice_row = Column(Integer, nullable=True)
+    # The bank statement row it was imported from, like invoice_id/invoice_row
+    statement_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "statements.id", name="fk_transactions_statement_id", ondelete="SET NULL"
+        ),
+        nullable=True,
+    )
+    statement_row = Column(Integer, nullable=True)
     movement_type = Column(String, nullable=False)
     account_id = Column(UUID(as_uuid=True), ForeignKey("accounts.id"), nullable=True)
     credit_card_id = Column(
@@ -58,12 +67,22 @@ class Transaction(Base):
     installment_id = Column(
         UUID(as_uuid=True), ForeignKey("installments.id"), nullable=True
     )
+    # Classification: what the transaction is, and who it is for
+    category_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "categories.id", ondelete="SET NULL", name="fk_transactions_category_id"
+        ),
+        nullable=True,
+    )
+    person_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("people.id", ondelete="SET NULL", name="fk_transactions_person_id"),
+        nullable=True,
+    )
 
     # Relationships
     account = relationship("Account", foreign_keys=[account_id])
-    tags = relationship(
-        "Tag", secondary="transaction_tags", back_populates="transactions"
-    )
     credit_card = relationship("CreditCard", foreign_keys=[credit_card_id])
     vendor = relationship("Vendor", foreign_keys=[vendor_id])
     subscription = relationship("Subscription", foreign_keys=[subscription_id])
@@ -112,6 +131,8 @@ class Transaction(Base):
         Index("idx_transactions_vendor_id", "vendor_id"),
         Index("idx_transactions_subscription_id", "subscription_id"),
         Index("idx_transactions_installment_id", "installment_id"),
+        Index("idx_transactions_category_id", "category_id"),
+        Index("idx_transactions_person_id", "person_id"),
         Index("idx_transactions_card_competence", "credit_card_id", "competence_month"),
         Index(
             "uq_transactions_invoice_row",
@@ -119,6 +140,13 @@ class Transaction(Base):
             "invoice_row",
             unique=True,
             postgresql_where=text("is_deleted = false AND invoice_row IS NOT NULL"),
+        ),
+        Index(
+            "uq_transactions_statement_row",
+            "statement_id",
+            "statement_row",
+            unique=True,
+            postgresql_where=text("is_deleted = false AND statement_row IS NOT NULL"),
         ),
     )
 
@@ -130,3 +158,20 @@ class Transaction(Base):
     # from_account = relationship("Account", foreign_keys="Transaction.from_account_id")
     # to_account = relationship("Account", foreign_keys="Transaction.to_account_id")
     # related_transaction = relationship("Transaction", remote_side="Transaction.id")
+
+
+class LegacyTransactionTag(Base):
+    """A tag name a transaction had before tags were removed (ADR 015).
+
+    Kept for the one-time mapping of old tags to categories and people. The
+    table is dropped once that mapping is done.
+    """
+
+    __tablename__ = "legacy_transaction_tags"
+
+    transaction_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    tag_name = Column(String(100), primary_key=True)

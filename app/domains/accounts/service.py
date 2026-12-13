@@ -9,6 +9,7 @@ from app.domains.accounts.repository import AccountRepository
 from app.domains.accounts.schemas import (
     AccountCreateIn,
     AccountType,
+    AccountUpdate,
     AccountWithBalance,
 )
 from app.domains.balance_points.service import BalancePointService
@@ -65,6 +66,29 @@ class AccountService:
         if persisted_account is None:
             raise RuntimeError("Created account could not be reloaded")
         return persisted_account
+
+    def update_account(
+        self, account_id: UUID, account_update: AccountUpdate, user_id: UUID
+    ) -> Optional[AccountWithBalance]:
+        """Apply a partial update. Returns None if the account doesn't exist."""
+        account = self.repository.get_by_id_and_user(account_id, user_id)
+        if not account:
+            return None
+
+        changes = account_update.model_dump(exclude_unset=True)
+
+        new_name = changes.get("name")
+        if (
+            new_name
+            and new_name != account.name
+            and self.repository.exists_by_name_and_user(
+                new_name, user_id, exclude_id=account_id
+            )
+        ):
+            raise ValueError(f"Account with name '{new_name}' already exists")
+
+        self.repository.update(account, changes)
+        return self.get_account_by_id(account_id, user_id)
 
     ## ------- REVISION THRESHOLD -------
     def get_user_accounts(

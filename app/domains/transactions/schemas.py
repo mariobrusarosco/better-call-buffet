@@ -6,8 +6,6 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.domains.subscriptions.schemas import SubscriptionResponse
-from app.domains.tags.constants import MAX_TAGS_PER_ENTITY
-from app.domains.tags.schemas import TagResponse
 from app.domains.transactions.constants import MovementType
 from app.domains.vendors.schemas import VendorResponse
 
@@ -22,8 +20,6 @@ class CompetenceMonth(BaseModel):
 
 
 class TransactionData(BaseModel):
-    invoice_row: Optional[int] = Field(default=None, ge=1)
-    source_page: Optional[int] = Field(default=None, ge=1)
     date: str = Field(description="Transaction date in ISO format")
     description: str = Field(description="Complete transaction description")
     amount: str = Field(
@@ -32,11 +28,6 @@ class TransactionData(BaseModel):
     movement_type: MovementType = Field(
         default=MovementType.EXPENSE,
         description="Movement type: 'income' | 'expense' | 'transfer' | 'investment'",
-    )
-    tags: List[str] = Field(
-        default_factory=list,
-        max_length=MAX_TAGS_PER_ENTITY,
-        description="Atomic tag suggestions extracted from the source document",
     )
 
     @field_validator("movement_type", mode="before")
@@ -63,18 +54,13 @@ class TransactionBase(CompetenceMonth):
     amount: float
     description: str
     movement_type: MovementType = MovementType.EXPENSE
-    tag_ids: List[UUID] = Field(default_factory=list, max_length=MAX_TAGS_PER_ENTITY)
     ignored: bool = False
     vendor_id: Optional[UUID] = None
     subscription_id: Optional[UUID] = None
     installment_id: Optional[UUID] = None
-
-    @field_validator("tag_ids")
-    @classmethod
-    def validate_unique_tag_ids(cls, value: List[UUID]) -> List[UUID]:
-        if len(set(value)) != len(value):
-            raise ValueError("tag_ids must not contain duplicates")
-        return value
+    category_id: Optional[UUID] = None
+    # No person means Me
+    person_id: Optional[UUID] = None
 
     @field_validator("movement_type", mode="before")
     @classmethod
@@ -94,7 +80,6 @@ class TransactionUpdate(CompetenceMonth):
 
     amount: Optional[float] = None
     description: Optional[str] = None
-    tag_ids: Optional[List[UUID]] = Field(default=None, max_length=MAX_TAGS_PER_ENTITY)
     is_paid: Optional[bool] = None
     account_id: Optional[UUID] = None
     credit_card_id: Optional[UUID] = None
@@ -103,15 +88,8 @@ class TransactionUpdate(CompetenceMonth):
     vendor_id: Optional[UUID] = None
     subscription_id: Optional[UUID] = None
     installment_id: Optional[UUID] = None
-
-    @field_validator("tag_ids")
-    @classmethod
-    def validate_unique_tag_ids(
-        cls, value: Optional[List[UUID]]
-    ) -> Optional[List[UUID]]:
-        if value is not None and len(set(value)) != len(value):
-            raise ValueError("tag_ids must not contain duplicates")
-        return value
+    category_id: Optional[UUID] = None
+    person_id: Optional[UUID] = None
 
     @field_validator("amount")
     @classmethod
@@ -132,6 +110,8 @@ class TransactionUpdate(CompetenceMonth):
 
 class TransactionResponse(TransactionBase):
     id: UUID
+    statement_id: Optional[UUID] = None
+    statement_row: Optional[int] = None
     user_id: UUID
     is_deleted: bool = False
     created_at: datetime
@@ -139,7 +119,6 @@ class TransactionResponse(TransactionBase):
     account_name: Optional[str] = None
     credit_card_name: Optional[str] = None
 
-    tags: List[TagResponse] = Field(default_factory=list)
     vendor: Optional[VendorResponse] = None
     subscription: Optional[SubscriptionResponse] = None
 
@@ -181,9 +160,6 @@ class TransactionResponse(TransactionBase):
             if hasattr(data, "credit_card") and data.credit_card:
                 prepared_data["account_id"] = data.credit_card.account_id
 
-            prepared_data["tags"] = list(getattr(data, "tags", []) or [])
-            prepared_data["tag_ids"] = [tag.id for tag in prepared_data["tags"]]
-
             return prepared_data
 
         elif isinstance(data, dict):
@@ -210,13 +186,6 @@ class TransactionResponse(TransactionBase):
                 else:
                     data["credit_card_name"] = getattr(credit_card, "name", None)
 
-            tags = data.get("tags") or []
-            if data.get("tag_ids") is None:
-                data["tag_ids"] = [
-                    tag.get("id") if isinstance(tag, dict) else getattr(tag, "id", None)
-                    for tag in tags
-                ]
-
         return data
 
     class Config:
@@ -238,16 +207,19 @@ class TransactionFilters(BaseModel):
 
     # Date range filters
     date_basis: Literal["transaction", "competence"] = "transaction"
+    # Applies date_basis to credit card rows only; account rows keep their date.
+    # Lets an account's list count its cards' purchases in their invoice month.
+    card_date_basis: Literal["transaction", "competence"] = "transaction"
     invoice_id: Optional[UUID] = None
     date_from: Optional[datetime] = None
     date_to: Optional[datetime] = None
 
     # Content filters
     movement_type: Optional[List[MovementType]] = None  # "income", "expense", etc.
-    tag_ids: Optional[List[UUID]] = None
-    exclude_tag_ids: Optional[List[UUID]] = None
-    tag_match: Literal["all", "any"] = "all"
     description_contains: Optional[str] = None  # Partial match
+
+    # Where the transaction happened: account and/or credit card ids
+    source_ids: Optional[List[UUID]] = None
 
     # Amount filters
     amount_min: Optional[float] = None
@@ -262,6 +234,11 @@ class TransactionFilters(BaseModel):
     # Vendor & Subscription filters
     vendor_id: Optional[UUID] = None
     subscription_id: Optional[UUID] = None
+
+    # Classification filters. Me's id also matches transactions with no person.
+    category_ids: Optional[List[UUID]] = None
+    uncategorized: Optional[bool] = None
+    person_ids: Optional[List[UUID]] = None
 
     # Sorting options
     sort_by: Optional[str] = "date"  # date, amount, created_at
@@ -303,6 +280,8 @@ class TransactionBulkIn(CompetenceMonth):
 
     invoice_id: Optional[UUID] = None
     invoice_row: Optional[int] = Field(default=None, ge=1)
+    statement_id: Optional[UUID] = None
+    statement_row: Optional[int] = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def require_invoice_source(self):
@@ -314,6 +293,10 @@ class TransactionBulkIn(CompetenceMonth):
             )
         if self.invoice_row is not None and not self.invoice_id:
             raise ValueError("invoice_row requires invoice_id")
+        if (self.statement_id is None) != (self.statement_row is None):
+            raise ValueError("statement_id and statement_row go together")
+        if self.statement_id and self.invoice_id:
+            raise ValueError("A row comes from an invoice or a statement, not both")
         return self
 
     account_id: Optional[UUID] = None
@@ -328,14 +311,10 @@ class TransactionBulkIn(CompetenceMonth):
     amount: float
     description: str
     movement_type: MovementType = MovementType.EXPENSE
-    tag_ids: List[UUID] = Field(default_factory=list, max_length=MAX_TAGS_PER_ENTITY)
-
-    @field_validator("tag_ids")
-    @classmethod
-    def validate_unique_tag_ids(cls, value: List[UUID]) -> List[UUID]:
-        if len(set(value)) != len(value):
-            raise ValueError("tag_ids must not contain duplicates")
-        return value
+    vendor_id: Optional[UUID] = None
+    category_id: Optional[UUID] = None
+    # No person means Me
+    person_id: Optional[UUID] = None
 
     @field_validator("movement_type", mode="before")
     @classmethod

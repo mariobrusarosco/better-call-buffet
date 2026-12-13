@@ -25,6 +25,19 @@ class StatementRepository:
             self.db.rollback()
             raise e
 
+    def get_by_source(
+        self, user_id: UUID, account_id: UUID, source_hash: str
+    ) -> Optional[Statement]:
+        return (
+            self.db.query(Statement)
+            .filter(
+                Statement.user_id == user_id,
+                Statement.account_id == account_id,
+                Statement.source_hash == source_hash,
+            )
+            .first()
+        )
+
     def get_by_id(self, statement_id: UUID, user_id: UUID) -> Optional[Statement]:
         """Get statement by ID and user"""
         return (

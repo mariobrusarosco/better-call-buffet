@@ -7,14 +7,12 @@ Handles the CSV schema and field mappings for all financial entities.
 
 import csv
 import io
-import json
 import logging
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from app.domains.tags.constants import MAX_TAGS_PER_ENTITY
 from app.domains.transactions.constants import MovementType
 
 logger = logging.getLogger(__name__)
@@ -59,8 +57,6 @@ CSV_HEADERS = [
     "credit_card_last_four",
     "credit_card_limit",
     "credit_card_due_date",
-    # Tags are encoded as a JSON array inside the CSV cell.
-    "tag_names",
     # Vendor columns
     "vendor_name",
     "vendor_website",
@@ -97,31 +93,6 @@ class CSVHandler:
     def __init__(self):
         self.headers = CSV_HEADERS
         self.required_columns = REQUIRED_COLUMNS
-
-    @staticmethod
-    def parse_tag_names(value: Any) -> List[str]:
-        if not value:
-            return []
-        if isinstance(value, list):
-            parsed = value
-        else:
-            try:
-                parsed = json.loads(str(value))
-            except json.JSONDecodeError as exc:
-                raise ValueError("tag_names must be a JSON array of strings") from exc
-        if not isinstance(parsed, list) or not all(
-            isinstance(item, str) for item in parsed
-        ):
-            raise ValueError("tag_names must be a JSON array of strings")
-
-        names = [item.strip() for item in parsed if item.strip()]
-        if len(names) > MAX_TAGS_PER_ENTITY:
-            raise ValueError(
-                f"tag_names cannot contain more than {MAX_TAGS_PER_ENTITY} tags"
-            )
-        if len({name.casefold() for name in names}) != len(names):
-            raise ValueError("tag_names must not contain duplicates")
-        return names
 
     def generate_csv(self, data: List[Dict[str, Any]]) -> str:
         """
@@ -470,7 +441,6 @@ class CSVHandler:
             "brokers": set(),
             "accounts": set(),  # (name, broker_name, type, currency)
             "credit_cards": set(),  # (name, account_name, broker_name)
-            "tags": set(),
             "vendors": set(),
             "subscriptions": set(),  # (name, vendor_name, amount, billing_cycle, next_due_date)
             "installment_plans": set(),  # (name, total_amount, count)
@@ -513,9 +483,6 @@ class CSVHandler:
                 entities["credit_cards"].add(
                     (card_name, row.get("account_name", ""), row.get("broker_name", ""))
                 )
-
-            for tag_name in self.parse_tag_names(row.get("tag_names")):
-                entities["tags"].add(tag_name)
 
             # Extract vendors
             if vendor_name := row.get("vendor_name"):

@@ -2,12 +2,15 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
     ForeignKey,
     Index,
     String,
+    UniqueConstraint,
     column,
+    false,
     func,
     select,
     table,
@@ -47,6 +50,16 @@ class Vendor(Base):
     name = Column(String, nullable=False)
     logo_url = Column(String, nullable=True)
     website = Column(String, nullable=True)
+    # The category the user says this vendor's rows go to. Imports suggest it
+    # before anything else.
+    usual_category_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("categories.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    # Fill this vendor's rows with its usual category without asking. They are
+    # still shown on import, as auto-filled.
+    autopilot = Column(Boolean, nullable=False, default=False, server_default=false())
     # Foreign Keys
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     # Timestamps
@@ -66,3 +79,30 @@ class Vendor(Base):
 
     # Relationships
     user = relationship("User", foreign_keys=[user_id])
+
+
+class VendorAlias(Base):
+    """A cleaned bank text that means this vendor ("uber do brasi" is Uber).
+
+    Learned when the user saves an import row with a vendor; per user, since
+    the same text can be a different vendor for someone else.
+    """
+
+    __tablename__ = "vendor_aliases"
+    __table_args__ = (
+        UniqueConstraint("user_id", "alias", name="uq_vendor_aliases_user_alias"),
+        Index("ix_vendor_aliases_vendor_id", "vendor_id"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    vendor_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("vendors.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    # Folded text, as clean_text.fold() makes it
+    alias = Column(String(255), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

@@ -1,5 +1,8 @@
 # Plan: Cashflow Analytics Endpoint
 
+> **Removed (2026-12-08):** the cashflow endpoints and views were removed from the
+> app. See `docs/decisions/015-remove-tags-and-cashflow.md`. Kept for history.
+
 ## Phase 1: Structure & Definitions
 
 ### Goal

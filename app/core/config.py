@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     OLLAMA_MODEL: str
     OLLAMA_TIMEOUT: int
 
+    # Imports ask the AI to read bank texts it has never seen. Off: keyword rules only.
+    CLASSIFICATION_AI_ENABLED: bool = True
+
     @property
     def is_production(self) -> bool:
         """Check if running in production environment."""

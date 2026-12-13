@@ -1,11 +1,12 @@
-from typing import Optional
+from typing import List, Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.core.error_handlers import NotFoundError, ValidationError
 from app.core.logging_config import get_logger
-from app.domains.vendors.models import Vendor
+from app.domains.categories.repository import CategoryRepository
+from app.domains.vendors.models import Vendor, VendorAlias
 from app.domains.vendors.repository import VendorRepository
 from app.domains.vendors.schemas import (
     VendorCreate,
@@ -21,6 +22,7 @@ logger = get_logger(__name__)
 
 class VendorService:
     def __init__(self, db: Session):
+        self.db = db
         self.repository = VendorRepository(db)
 
     def create_vendor(self, vendor_data: VendorCreate, user_id: UUID) -> Vendor:
@@ -65,10 +67,49 @@ class VendorService:
             )
 
         update_data = vendor_data.model_dump(exclude_unset=True)
+        if update_data.get("usual_category_id") and not CategoryRepository(
+            self.db
+        ).get_category(update_data["usual_category_id"], user_id):
+            raise NotFoundError(
+                message="Category not found", error_code="CATEGORY_NOT_FOUND"
+            )
         for key, value in update_data.items():
             setattr(vendor, key, value)
+        # Autopilot fills rows with the usual category: no category, no autopilot
+        if vendor.usual_category_id is None:
+            if update_data.get("autopilot"):
+                raise ValidationError(
+                    message="Pick a usual category before turning on autopilot",
+                    error_code="AUTOPILOT_NEEDS_CATEGORY",
+                )
+            vendor.autopilot = False
 
         return self.repository.update(vendor)
+
+    def list_aliases(self, vendor_id: UUID, user_id: UUID) -> List[VendorAlias]:
+        self.get_vendor(vendor_id, user_id)
+        return (
+            self.db.query(VendorAlias)
+            .filter(VendorAlias.vendor_id == vendor_id, VendorAlias.user_id == user_id)
+            .order_by(VendorAlias.alias)
+            .all()
+        )
+
+    def delete_alias(self, vendor_id: UUID, alias_id: UUID, user_id: UUID) -> None:
+        """Forget a bank text, e.g. one matched to the wrong vendor."""
+        alias = (
+            self.db.query(VendorAlias)
+            .filter(
+                VendorAlias.id == alias_id,
+                VendorAlias.vendor_id == vendor_id,
+                VendorAlias.user_id == user_id,
+            )
+            .first()
+        )
+        if not alias:
+            raise NotFoundError(message="Alias not found", error_code="ALIAS_NOT_FOUND")
+        self.db.delete(alias)
+        self.db.commit()
 
     def delete_vendor(self, vendor_id: UUID, user_id: UUID) -> None:
         vendor = self.get_vendor(vendor_id, user_id)

@@ -7,6 +7,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    Integer,
     String,
     UniqueConstraint,
     CheckConstraint,
@@ -29,7 +30,8 @@ class CreditCard(Base):
     name = Column(String, nullable=False)
     brand = Column(String, nullable=False)
     last_four_digits = Column(String, nullable=True)
-    due_date = Column(DateTime, nullable=True)
+    # Day of the month the invoice is due (1-31)
+    due_day = Column(Integer, nullable=True)
 
     # Enhanced Credit Management (DECIMAL precision for financial accuracy)
     credit_limit = Column(DECIMAL(15, 2), nullable=True)
@@ -67,7 +69,7 @@ class CreditCard(Base):
         ),
         # Performance indexes
         Index("ix_credit_cards_name", "name"),
-        Index("ix_credit_cards_due_date", "due_date"),
+        Index("ix_credit_cards_due_day", "due_day"),
         Index("ix_credit_cards_credit_limit", "credit_limit"),
         Index("ix_credit_cards_current_balance", "current_balance"),
         Index("ix_credit_cards_last_four", "last_four_digits"),
@@ -93,6 +95,10 @@ class CreditCard(Base):
         # Business logic constraints
         CheckConstraint(
             "credit_limit IS NULL OR credit_limit >= 0", name="positive_credit_limit"
+        ),
+        CheckConstraint(
+            "due_day IS NULL OR (due_day >= 1 AND due_day <= 31)",
+            name="due_day_range",
         ),
     )
 

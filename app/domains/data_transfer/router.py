@@ -57,7 +57,7 @@ def export_financial_data(
     Export user's financial data to CSV format.
 
     This endpoint generates a CSV file containing all the user's financial data
-    including transactions, accounts, credit cards, tags, vendors, and more.
+    including transactions, accounts, credit cards, vendors, and more.
 
     **Parameters:**
     - **date_from**: Optional start date for filtering transactions (ISO format: YYYY-MM-DD)
@@ -290,12 +290,12 @@ async def import_financial_data(
     **Import Behavior:**
     - **Append-only**: Existing records are not modified
     - **Duplicate detection**: Transactions with same date, amount, and description are skipped
-    - **Entity creation**: Missing entities (accounts, tags, etc.) are created automatically
+    - **Entity creation**: Missing entities (accounts, vendors, etc.) are created automatically
     - **Relationship resolution**: Entities are linked by name matching
 
     **CSV Format:**
     - Required columns: transaction_date, transaction_amount, transaction_description, transaction_movement_type
-    - Optional columns: account_name, credit_card_name, tag_names, vendor_name, etc.
+    - Optional columns: account_name, credit_card_name, vendor_name, etc.
     - See /docs for complete column list
 
     **Example Response:**

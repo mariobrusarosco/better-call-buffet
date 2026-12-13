@@ -1,6 +1,7 @@
 """The four calls the frontend's Investments page makes, end to end, with the
 payloads it sends (financial-app/src/domains/investments/api/investments.api.ts)."""
 
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +14,7 @@ from app.db.connection_and_session import get_db_session, get_engine
 from app.domains.accounts.models import Account
 from app.domains.balance_points.models import BalancePoint
 from app.domains.brokers.models import Broker
+from app.domains.transactions.models import Transaction
 from app.domains.users.models import User
 from app.main import app
 
@@ -167,14 +169,54 @@ def test_saving_the_same_date_again_replaces_the_balance(world):
     assert balance_of(world, world.previdencia) == 11196.00
 
 
-def test_the_form_is_rejected_for_cash_accounts_and_bad_dates(world):
-    checking = world.create_account("Nu Conta", "cash", 1000.00)
+def test_the_form_is_rejected_for_bad_dates_and_negative_investments(world):
     world.save_balance(world.previdencia, "2022-12-31", 11036.00)
 
-    assert world.save_balance(checking, "2023-01-31", 5000.00).status_code == 422
     assert world.save_balance(world.previdencia, "2022-12-30", 1.00).status_code == 422
     assert world.save_balance(world.previdencia, "2999-01-31", 1.00).status_code == 422
     assert world.save_balance(world.previdencia, "2023-01-31", -1.00).status_code == 422
+
+
+def test_a_closing_on_a_cash_account_replaces_the_running_balance(world):
+    checking = world.create_account(
+        "Nu Conta", "cash", 1000.00, opening_date="2023-01-01"
+    )
+    world.add_transaction(checking, "income", 200.00, "2023-01-10")
+    world.add_transaction(checking, "expense", 50.00, "2023-02-05")
+
+    response = world.save_balance(checking, "2023-01-31", 5000.00)
+
+    assert response.status_code == 200, response.text
+    # January's income is inside the closing; February's expense comes after it.
+    assert balance_of(world, checking) == 4950.00
+
+
+def test_a_closing_on_a_cash_account_can_be_negative(world):
+    checking = world.create_account("Nu Conta", "cash", 0.00, opening_date="2023-01-01")
+
+    response = world.save_balance(checking, "2023-01-31", -120.50)
+
+    assert response.status_code == 200, response.text
+    assert balance_of(world, checking) == -120.50
+
+
+def test_a_first_closing_after_existing_rows_does_not_count_them_twice(world):
+    world.add_transaction(world.previdencia, "income", 500.00, "2023-01-10")
+
+    response = world.save_balance(world.previdencia, "2023-01-31", 11196.00)
+
+    assert response.status_code == 200, response.text
+    assert balance_of(world, world.previdencia) == 11196.00
+    points = (
+        world.db.query(BalancePoint)
+        .filter(BalancePoint.account_id == world.previdencia)
+        .order_by(BalancePoint.date)
+        .all()
+    )
+    assert [(str(p.date), str(p.balance)) for p in points] == [
+        ("2023-01-09", "0.00"),
+        ("2023-01-31", "11196.00"),
+    ]
 
 
 def test_cash_account_balances_are_unchanged(world):
@@ -185,14 +227,39 @@ def test_cash_account_balances_are_unchanged(world):
     assert balance_of(world, checking) == 1150.00
 
 
+def test_an_ignored_row_leaves_cashflow_but_still_moves_the_balance(world):
+    checking = world.create_account(
+        "Nu Conta", "cash", 1000.00, opening_date="2023-01-01"
+    )
+    world.add_transaction(checking, "expense", 300.00, "2023-01-10", ignored=True)
+
+    assert balance_of(world, checking) == 700.00
+    timeline = world.client.get(
+        f"/api/v1/balance_points/{checking}/timeline",
+        params={"start_date": "2023-01-09", "end_date": "2023-01-11"},
+    ).json()
+    assert [Decimal(day["balance"]) for day in timeline] == [1000, 700, 700]
+    spending = world.client.get("/api/v1/spending", params={"month": "2023-01"}).json()
+    assert Decimal(spending["total_expenses"]) == 0
+
+
+def test_a_deleted_row_never_moves_the_balance(world):
+    checking = world.create_account(
+        "Nu Conta", "cash", 1000.00, opening_date="2023-01-01"
+    )
+    world.add_transaction(checking, "expense", 300.00, "2023-01-10")
+    world.db.query(Transaction).filter(Transaction.account_id == checking).update(
+        {Transaction.is_deleted: True}
+    )
+
+    assert balance_of(world, checking) == 1000.00
+
+
 # ---- GET /balance_points/account/{id}/monthly-summary ---------------------------
 
 
 def test_monthly_summary_reproduces_the_spreadsheet(world):
     fill_previdencia(world)
-    world.add_transaction(
-        world.previdencia, "income", 999.00, "2023-02-11", ignored=True
-    )
 
     months = monthly_summary(world, world.previdencia, months=3)
 
@@ -203,7 +270,7 @@ def test_monthly_summary_reproduces_the_spreadsheet(world):
     assert jan["ended_with"] == "11196.00"
     assert jan["profit"] == "160.00"
     assert jan["profit_percentage"] == 1.45  # a number: the screen calls toFixed()
-    assert feb["movement"] == "0.00"  # the ignored income doesn't count
+    assert feb["movement"] == "0.00"
     assert feb["profit"] == "255.00"
     assert feb["profit_percentage"] == 2.28
     assert mar["has_data"] is False
@@ -221,6 +288,21 @@ def test_income_is_taken_out_of_the_profit(world):
     assert jan["movement"] == "4000.00"
     assert jan["profit"] == "1955.80"
     assert jan["profit_percentage"] == 0.78
+
+
+def test_an_ignored_deposit_is_still_taken_out_of_the_profit(world):
+    """Ignoring a row only keeps it out of cashflow. The money did move, so it
+    can't show up as market growth."""
+    fill_previdencia(world)
+    world.add_transaction(
+        world.previdencia, "income", 1000.00, "2023-03-10", ignored=True
+    )
+    world.save_balance(world.previdencia, "2023-03-31", 12500.00)
+
+    mar = monthly_summary(world, world.previdencia, months=3)[2]
+
+    assert mar["movement"] == "1000.00"
+    assert mar["profit"] == "49.00"
 
 
 def test_monthly_summary_is_only_for_investment_accounts(world):

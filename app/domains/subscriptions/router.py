@@ -1,5 +1,5 @@
 from datetime import date, timedelta
-from typing import List, Literal, Optional
+from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -41,8 +41,6 @@ def create_subscription(
 def get_subscriptions(
     is_active: Optional[bool] = Query(None, description="Filter by active status"),
     vendor_id: Optional[UUID] = Query(None, description="Filter by vendor"),
-    tag_ids: Optional[List[UUID]] = Query(None, description="Filter by tag IDs"),
-    tag_match: Literal["all", "any"] = Query("all"),
     include_summary: bool = Query(
         False, description="Include financial dashboard summary in meta"
     ),
@@ -56,8 +54,6 @@ def get_subscriptions(
     filters = SubscriptionFilters(
         is_active=is_active,
         vendor_id=vendor_id,
-        tag_ids=tag_ids,
-        tag_match=tag_match,
         page=page,
         per_page=per_page,
     )
