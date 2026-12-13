@@ -114,17 +114,19 @@ async def _replay(db, user_id, ai_client, ai_enabled, limit) -> ReplayReport:
     report = ReplayReport()
     for start in range(0, len(saved), BATCH):
         batch = saved[start : start + BATCH]  # noqa: E203
-        request = SuggestionsRequest(
-            import_ref=ImportRef(kind="statement"),
-            rows=[
-                SuggestionRowIn(
-                    key=str(i),
-                    description=transaction.description,
-                    amount=abs(float(transaction.amount)),
-                    movement_type=transaction.movement_type,
-                )
-                for i, (_, transaction) in enumerate(batch)
-            ],
+        request = SuggestionsRequest.model_validate(
+            {
+                "import": ImportRef(kind="statement"),
+                "rows": [
+                    SuggestionRowIn(
+                        key=str(i),
+                        description=transaction.description,
+                        amount=abs(float(transaction.amount)),
+                        movement_type=transaction.movement_type,
+                    )
+                    for i, (_, transaction) in enumerate(batch)
+                ],
+            }
         )
         response = await service.suggest(request, user_id)
         for (event, transaction), row in zip(batch, response.rows):
