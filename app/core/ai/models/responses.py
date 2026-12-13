@@ -123,3 +123,24 @@ class FinancialParsingResponse(AIResponse):
     raw_response: Optional[str] = Field(default=None, description="Raw AI response")
 
 
+# ============================================================================
+# ROW UNDERSTANDING (import categorization)
+# ============================================================================
+
+
+class RowReading(BaseModel):
+    """One bank text as the AI reads it. Unknown keys are dropped afterwards."""
+
+    index: int = Field(description="Position of the text in the request")
+    vendor_name: Optional[str] = Field(
+        description="The business's usual name, e.g. 'Uber', or null"
+    )
+    type_key: Optional[str] = Field(description="One key from the type list, or null")
+
+
+class RowReadings(BaseModel):
+    rows: List[RowReading]
+
+
+class RowUnderstandingResponse(AIResponse):
+    readings: List[RowReading] = Field(default_factory=list)

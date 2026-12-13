@@ -6,17 +6,20 @@ from typing import Any, Dict, Optional
 
 import httpx
 
+from app.domains.classification.ai_prompts import get_row_understanding_prompt
 from app.domains.invoices.ai_prompts import get_credit_card_invoice_prompt
 from app.domains.statements.ai_prompts import get_bank_statement_prompt
 
 from ..base import BaseAIProvider
-from ..models.requests import FinancialParsingRequest
+from ..models.requests import FinancialParsingRequest, RowUnderstandingRequest
 from ..models.responses import (
     CreditCardInvoiceData,
     FinancialData,
     FinancialParsingResponse,
     InstallmentOption,
     NextDueInfo,
+    RowReadings,
+    RowUnderstandingResponse,
     TransactionData,
 )
 
@@ -185,6 +188,44 @@ class OllamaProvider(BaseAIProvider):
                 model=model,
                 success=False,
                 error=f"Credit card invoice parsing failed: {str(e)}",
+            )
+
+    async def understand_rows(
+        self, request: RowUnderstandingRequest
+    ) -> RowUnderstandingResponse:
+        """Read bank texts into vendor names and types, constrained to a schema."""
+        model = request.model or self.default_model
+        try:
+            numbered = "\n".join(f"{i}. {row}" for i, row in enumerate(request.rows))
+            payload = {
+                "model": model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": get_row_understanding_prompt(request.type_list),
+                    },
+                    {"role": "user", "content": numbered},
+                ],
+                "stream": False,
+                "format": RowReadings.model_json_schema(),
+                "options": {"temperature": request.temperature},
+            }
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                response = await client.post(f"{self.base_url}/api/chat", json=payload)
+                response.raise_for_status()
+            content = response.json().get("message", {}).get("content", "")
+            return RowUnderstandingResponse(
+                provider=self.provider_name,
+                model=model,
+                success=True,
+                readings=RowReadings.model_validate_json(content).rows,
+            )
+        except Exception as e:
+            return RowUnderstandingResponse(
+                provider=self.provider_name,
+                model=model,
+                success=False,
+                error=f"Row understanding failed: {str(e)}",
             )
 
     def _parse_financial_data(self, data: Dict[str, Any]) -> FinancialData:

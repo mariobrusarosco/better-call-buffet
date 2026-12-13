@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, String
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.db.connection_and_session import Base
@@ -32,3 +32,25 @@ class CategoryTypeMapping(Base):
     updated_at = Column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
     )
+
+
+class RowKnowledge(Base):
+    """How a bank text reads, shared by every user.
+
+    "uber do brasi" is Uber, ride-hailing, for anyone. No user id: only business
+    rows are stored, never a row about a person. A reading made with another
+    version of the type list is read again.
+    """
+
+    __tablename__ = "row_knowledge"
+
+    # sha256 of the cleaned text
+    key = Column(String(64), primary_key=True)
+    clean_text = Column(String(255), nullable=False)
+    vendor_name = Column(String(100), nullable=True)
+    # null: the reader could not tell
+    type_key = Column(String(50), nullable=True)
+    taxonomy_version = Column(Integer, nullable=False)
+    # Which model read it, to compare readings later
+    model = Column(String(100), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

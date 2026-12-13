@@ -8,8 +8,8 @@ import structlog
 
 from .base import BaseAIProvider
 from .providers import OpenAIProvider, OllamaProvider
-from .models.requests import FinancialParsingRequest
-from .models.responses import FinancialParsingResponse
+from .models.requests import FinancialParsingRequest, RowUnderstandingRequest
+from .models.responses import FinancialParsingResponse, RowUnderstandingResponse
 
 
 logger = structlog.get_logger(__name__)
@@ -139,6 +139,42 @@ class DeprecatedAIClient:
             )
     
     
+    async def understand_rows(
+        self,
+        rows: List[str],
+        type_keys: List[str],
+        type_list: str,
+        model: Optional[str] = None,
+    ) -> RowUnderstandingResponse:
+        """Read cleaned bank texts into vendor names and types from the list."""
+        request = RowUnderstandingRequest(
+            provider=self.provider_name,
+            model=model or str(self.config.get("model") or ""),
+            # The same text should always read the same way
+            temperature=0.0,
+            rows=rows,
+            type_keys=type_keys,
+            type_list=type_list,
+        )
+        try:
+            # Both providers implement it; BaseAIProvider does not declare it
+            understand = getattr(self._provider, "understand_rows")
+            response: RowUnderstandingResponse = await understand(request)
+            return response
+        except Exception as e:
+            logger.error(
+                "Row understanding failed",
+                provider=self.provider_name,
+                model=request.model,
+                error=str(e),
+            )
+            return RowUnderstandingResponse(
+                provider=self.provider_name,
+                model=request.model,
+                success=False,
+                error=str(e),
+            )
+
     # Provider-specific methods
     def get_provider_info(self) -> Dict[str, Any]:
         return {

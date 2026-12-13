@@ -7,13 +7,16 @@ from app.core.logging_config import get_logger
 from ..base import BaseAIProvider
 
 logger = get_logger(__name__)
-from ..models.requests import FinancialParsingRequest
+from ..models.requests import FinancialParsingRequest, RowUnderstandingRequest
 from ..models.responses import (
     FinancialParsingResponse,
     FinancialData,
     CreditCardInvoiceData,
-    BankStatementData
+    BankStatementData,
+    RowReadings,
+    RowUnderstandingResponse,
 )
+from app.domains.classification.ai_prompts import get_row_understanding_prompt
 from app.domains.statements.ai_prompts import get_bank_statement_prompt
 from app.domains.invoices.ai_prompts import get_credit_card_invoice_prompt
 
@@ -215,6 +218,44 @@ class OpenAIProvider(BaseAIProvider):
             )
     
     
+    async def understand_rows(
+        self, request: RowUnderstandingRequest
+    ) -> RowUnderstandingResponse:
+        """Read bank texts into vendor names and types, as structured output."""
+        model_to_use = request.model or self.default_model
+        try:
+            numbered = "\n".join(f"{i}. {row}" for i, row in enumerate(request.rows))
+            response = await self._get_client().beta.chat.completions.parse(
+                model=model_to_use,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": get_row_understanding_prompt(request.type_list),
+                    },
+                    {"role": "user", "content": numbered},
+                ],
+                response_format=RowReadings,
+                temperature=request.temperature,
+                timeout=60,
+            )
+            parsed = response.choices[0].message.parsed
+            if not parsed:
+                raise ValueError("OpenAI returned no readings")
+            return RowUnderstandingResponse(
+                provider=self.provider_name,
+                model=model_to_use,
+                success=True,
+                readings=parsed.rows,
+            )
+        except Exception as e:
+            logger.error(f"Row understanding failed: {str(e)}")
+            return RowUnderstandingResponse(
+                provider=self.provider_name,
+                model=model_to_use,
+                success=False,
+                error=str(e),
+            )
+
     async def health_check(self) -> bool:
         """Check if OpenAI API is available"""
         try:
