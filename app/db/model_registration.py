@@ -27,7 +27,7 @@ from app.domains.statements.models import Statement
 from app.domains.subscriptions.models import Subscription
 from app.domains.transactions.models import LegacyTransactionTag, Transaction
 from app.domains.users.models import User
-from app.domains.vendors.models import Vendor
+from app.domains.vendors.models import Vendor, VendorAlias
 
 
 # Optional: Validate all models are properly registered
