@@ -23,7 +23,6 @@ from app.domains.classification.schemas import (
     SaveReviewRequest,
     SaveReviewResponse,
 )
-from app.domains.classification.service import ClassificationService
 from app.domains.transactions.schemas import TransactionBulkIn, TransactionBulkRequest
 from app.domains.transactions.service import TransactionService
 from app.domains.vendors.models import Vendor, VendorAlias
@@ -184,15 +183,6 @@ class ReviewService:
                 )
             vendor = vendors[vendor_id]
             vendor.usual_category_id = row.category_id  # type: ignore[assignment]
-        elif row.teach == "type":
-            if not row.type_key:
-                raise ValidationError(
-                    message="This row has no type to teach",
-                    error_code="TEACH_NEEDS_TYPE",
-                )
-            ClassificationService(self.db).set_mapping(
-                user_id, row.type_key, row.category_id, commit=False
-            )
 
     def _record(self, request, results, vendor_ids, user_id: UUID) -> None:
         for row, result, vendor_id in zip(request.rows, results, vendor_ids):

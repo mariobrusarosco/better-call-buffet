@@ -1,77 +1,100 @@
 # ADR 016: Suggesting Categories on Import
 
-**Status:** Accepted
+**Status:** Accepted (rewritten 2026-12-14: the AI decides, with the user's
+history; types removed)
 **Date:** 2026-12-11
 
 ## Context
 
 Imported invoice and statement rows arrive with a bank text ("Paypal *Uber",
-"Ifd*Burger King", "AmazonMktplc*Loja X") and no category. Categories are the
+"Ifd*Burger King", "Amazon - Parcela 8/10") and no category. Categories are the
 user's own (ADR 015 removed tags; `feat/spending` added categories, groups and
 people). We want to suggest and fill categories, but the user must still
 accept them.
 
-Bank texts are noisy: the same business shows up under several texts, prefixes
-mean different things (how it was paid, who sold it, a marketplace plus its
-seller, a fee about another purchase), and about a fifth of statement rows are
-not spending at all (transfers, investments, card bill payments).
+Bank texts are noisy, and many say nothing about what was bought: "Amazon -
+Parcela 8/10" is only clear next to "Amazon - Parcela 7/10", which the user
+already saved as Electronics. What decides a row is mostly the user's own
+history, not a general list.
+
+The first version read every row as one of a fixed list of types and mapped
+types to categories, with the AI last, for rows no rule decided, and blind to
+the user's history. It missed exactly the rows that need history, and every
+rule in front of the AI made answers worse, not better.
 
 ## Decision
 
-1. **A fixed list of types, the same for everyone.** Every row is read as one
-   type ("ride-hailing", "pharmacy", "card bill payment") from
-   `app/domains/classification/taxonomy.py`: families of types, with English
-   and Portuguese labels, a version number and an "ambiguous" flag. Users never
-   see or edit the list; they say which of their categories each type, or a
-   whole family, goes to (`category_type_mappings`). A type's own mapping wins
-   over its family's.
+1. **The AI decides every row, in one call per import, with the user's
+   history.** Each row is sent as JSON (direction, amount, the bank's text,
+   installment, the invoice's row kind) together with the user's most similar
+   saved transactions: their text, amount, month, and the category and vendor
+   the user saved them with, or that they left them without one or ignored
+   them. The AI also gets the user's categories (with group and kind),
+   vendors (with their usual categories) and cards (name, brand, bank; never
+   numbers). For each row it answers the vendor, the category (one of the
+   user's, or a new one with a group), what kind of money it is (spending,
+   income, moves the user's own money, not a transaction), its confidence and
+   a reason naming the saved row it followed.
 
-2. **Ambiguous types are decided per row.** A marketplace, a general store, a
-   refund or money from a person can be anything, so no mapping is allowed to
-   decide them. They go to AI judgment, or to the user.
+2. **Similar rows by embedding (pgvector).** Every saved transaction's text is
+   embedded (`CLASSIFICATION_EMBEDDING_MODEL`, default
+   `text-embedding-3-small`) and kept in `transaction_embeddings`. Before a
+   search, transactions with no embedding of their current text are embedded,
+   so rows saved by any path, or edited, are found. The search is exact, over
+   one user's rows only. The production database needs the `vector`
+   extension; the migration creates it.
 
-3. **The order of sources.** For each row, the first source with an answer wins:
-   the vendor's usual category (set by the user), what the user chose for this
-   vendor before, the type mapping, then the AI. The first three replay what
-   the user already decided. Every row they leave open goes to the AI whole
-   (money in or out, the amount, the bank's text, how it reads): it
-   recommends one of the user's categories or proposes a new one, with its own
-   confidence. High and medium recommendations are suggested like any other
-   source; low ones wait in "Needs you". A proposed category is created only
-   when the user approves it in the review, so a fresh account gets useful
-   suggestions on its first import. The model is `CLASSIFICATION_AI_MODEL`
-   (default `gpt-5.5`). On a real 32-row statement, `gpt-4o-mini` missed most
-   recommendations, `gpt-4o` suggested 11 rows and `gpt-5.5` suggested 14, with
-   more specific categories. gpt-5 models take only their default temperature,
-   so the request retries without one when the model refuses it.
+3. **Code checks, it doesn't decide.** A category must exist and fit the row's
+   direction; a new name is proposed once for every row, and created only when
+   the user approves it. High and medium answers are suggested; low ones and
+   rows with no answer wait in "Needs you". A row the AI says only moves money
+   (a card bill paid by boleto, a transfer to the user's own account) goes to
+   "Not spending", unless it is a guess.
 
-4. **A shared cache of understood bank texts.** How a bank text reads ("PAYPAL
-   *UBER" is Uber, ride-hailing, paid with PayPal) is the same for every user,
-   so it is cached once, keyed by the cleaned text, with no user id. Rows
-   about a person are never cached. The cache is redone when the type list's
-   version changes.
+4. **The user's own rules win.** A vendor's usual category, set by the user
+   ("Always for Uber"), decides its rows: found by a taught alias before the
+   AI is asked (those rows aren't sent), or by the vendor the AI names. A
+   vendor on autopilot fills its rows without asking, under "Auto-filled".
+   Transfers, investments and an invoice's payment of the card itself take no
+   category and aren't sent either.
 
-5. **Review must accept.** Suggestions are never saved by themselves. Only a
-   vendor the user put on autopilot fills its rows without asking, and those
-   rows are still shown, under "Auto-filled".
+5. **Review must accept.** Suggestions are never saved by themselves.
 
-6. **A starter set for new accounts.** An account with no categories can start
-   with a ready-made set of groups and categories already mapped to types
-   (`starter_set.py`). It is refused once the user has categories, so it never
-   guesses at names that already mean something to them.
+6. **Without the AI** (off, failing, or another provider), only the user's
+   rules suggest; every other row waits in "Needs you".
 
-7. **Mappings are stricter than rows.** A mapping's category must be of the
-   same kind as the type's family; "not spending" types take none. A single
-   income row may still go to an expense category (a refund lowers that
-   category's spending), but every salary may not.
+7. **A starter set for new accounts**: ready-made groups and categories, only
+   for an account with none.
+
+The model is `CLASSIFICATION_AI_MODEL` (default `gpt-5.4-mini`), and
+`CLASSIFICATION_REASONING_EFFORT` sets a reasoning model's effort (empty: its
+default). gpt-5 models take only their default temperature, so the request
+retries without one. Each call logs the tokens it used.
+
+Why gpt-5.4-mini: on a replay of 200 saved rows (14 Dec 2026), gpt-5.5 gave
+back the saved category for 98% at about $0.69 a run; gpt-5.4-mini for 95% at
+about $0.10, in less than half the time. The input (each row with its 8
+similar saved rows) is about 60% of the cost; reasoning was under 5%. Mini's
+misses are riskier: it followed a different purchase at the same store, gave
+a Pix to a person the category of a Pix to someone else, and put 3 real rows
+in Not spending. Switch back with `CLASSIFICATION_AI_MODEL=gpt-5.5`.
+
+## Measuring
+
+`scripts/replay_classification.py --ai` replays the user's most recent saved
+rows with a category, each hidden from its own similar rows; `--model` and
+`--reasoning-effort` compare settings on the same rows. With gpt-5.5, on 151
+saved rows the suggested category was the saved one 146 times (97%). One row was left for
+the user; the four others went to overlapping categories ("Personal Trainer"
+and "personal-trainer", "Hosting" and "Cloud services") or were rows the user
+had put in a placeholder category.
 
 ## Consequences
 
-- Classification works for a new account from the first import, before there is
-  any history to learn from.
-- Teaching happens at the right level: once, for a vendor, or for a type.
-- Changing the type list means bumping `TAXONOMY_VERSION` and adding a mapping
-  for renamed keys.
+- Each import costs one AI call (and an embedding call for new saved rows).
+- Accuracy grows with the user's history, without rules to maintain.
+- Teaching is once, or for a vendor. Types and their mappings are gone
+  (`category_type_mappings` and the shared `row_knowledge` cache dropped).
 - Not done here: linking rows to installments, subscriptions, transfers between
   the user's accounts and people (planned as a follow-up in the frontend repo,
   `docs/plans/import-linked-domains-follow-up.md`).

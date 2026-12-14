@@ -12,7 +12,6 @@ from app.db.seeds import SeedError, seed_profile
 from app.domains.accounts.models import Account
 from app.domains.balance_points.service import BalancePointService
 from app.domains.categories.models import Category
-from app.domains.classification.models import CategoryTypeMapping
 from app.domains.installments.models import InstallmentPlan
 from app.domains.subscriptions.models import Subscription
 from app.domains.transactions.models import Transaction
@@ -95,7 +94,6 @@ def test_demo_spending_is_categorized_with_the_starter_set(db_session, demo_user
     user_id = demo_user.id
 
     assert count(db_session, Category, user_id) > 20
-    assert count(db_session, CategoryTypeMapping, user_id) > 20
     uncategorized = db_session.scalar(
         select(func.count())
         .select_from(Transaction)

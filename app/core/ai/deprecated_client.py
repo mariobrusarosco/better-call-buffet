@@ -3,18 +3,17 @@
 Keep this module for existing bank statement and credit card invoice parsing
 flows while newer AI client implementations evolve separately.
 """
-from typing import Dict, Any, List, Optional, Union, cast
+from typing import Dict, Any, List, Optional, Tuple, Union, cast
 import structlog
 
 from .base import BaseAIProvider
 from .providers import OpenAIProvider, OllamaProvider
 from .models.requests import FinancialParsingRequest
 from .models.responses import (
-    CategoryRecommendationResponse,
-    CategoryRecommendations,
     FinancialParsingResponse,
-    RowReadings,
-    RowUnderstandingResponse,
+    RowClassificationResponse,
+    RowClassifications,
+    TokenUsage,
 )
 
 
@@ -23,6 +22,8 @@ logger = structlog.get_logger(__name__)
 # Multi-page invoices run well past the default 12k characters; a truncated
 # invoice silently loses its last pages. ~200k characters fit current models.
 INVOICE_MAX_TEXT_LENGTH = 200_000
+# A whole import with its similar saved rows: a reasoning model needs minutes
+CLASSIFICATION_TIMEOUT = 300
 
 
 class DeprecatedAIClient:
@@ -145,67 +146,79 @@ class DeprecatedAIClient:
             )
     
     
-    async def understand_rows(
-        self, rows: List[str], type_list: str, model: Optional[str] = None
-    ) -> RowUnderstandingResponse:
-        """Read cleaned bank texts into vendor names and types from the list."""
-        from app.domains.classification.ai_prompts import get_row_understanding_prompt
-
-        model_name = model or str(self.config.get("model") or "")
-        try:
-            answer = await self._structured_rows(
-                get_row_understanding_prompt(type_list), rows, RowReadings, model_name
-            )
-            return RowUnderstandingResponse(
-                provider=self.provider_name,
-                model=model_name,
-                success=True,
-                readings=cast(RowReadings, answer).rows,
-            )
-        except Exception as e:
-            logger.error("Row understanding failed", error=str(e))
-            return RowUnderstandingResponse(
-                provider=self.provider_name, model=model_name, success=False, error=str(e)
-            )
-
-    async def recommend_categories(
+    async def classify_rows(
         self,
         rows: List[str],
-        categories: List[str],
+        context: str,
         model: Optional[str] = None,
-    ) -> CategoryRecommendationResponse:
-        """Recommend a category for each row: one of the user's, or a new one."""
-        from app.domains.classification.ai_prompts import (
-            get_category_recommendation_prompt,
-        )
+        reasoning_effort: Optional[str] = None,
+    ) -> RowClassificationResponse:
+        """Vendor, category and nature for every row of an import, in one call.
+
+        `rows` are JSON rows, each with the user's most similar saved
+        transactions; `context` lists the user's categories, vendors and cards.
+        `reasoning_effort`: None leaves the model's default.
+        """
+        from app.domains.classification.ai_prompts import get_classification_prompt
 
         model_name = model or str(self.config.get("model") or "")
         try:
-            answer = await self._structured_rows(
-                get_category_recommendation_prompt(categories),
+            answer, usage = await self._structured_rows(
+                get_classification_prompt(context),
                 rows,
-                CategoryRecommendations,
+                RowClassifications,
                 model_name,
+                timeout=CLASSIFICATION_TIMEOUT,
+                reasoning_effort=reasoning_effort,
             )
-            return CategoryRecommendationResponse(
+            logger.info(
+                "Import classified",
+                model=model_name,
+                rows=len(rows),
+                reasoning_effort=reasoning_effort,
+                **(usage.model_dump() if usage else {}),
+            )
+            return RowClassificationResponse(
                 provider=self.provider_name,
                 model=model_name,
                 success=True,
-                recommendations=cast(CategoryRecommendations, answer).rows,
+                rows=cast(RowClassifications, answer).rows,
+                usage=usage,
             )
         except Exception as e:
-            logger.error("Category recommendation failed", error=str(e))
-            return CategoryRecommendationResponse(
+            logger.error("Import classification failed", error=str(e))
+            return RowClassificationResponse(
                 provider=self.provider_name, model=model_name, success=False, error=str(e)
             )
 
+    async def embed(self, texts: List[str], model: str) -> List[List[float]]:
+        """One embedding per text, in order. Raises on failure."""
+        # Only OpenAI embeds; BaseAIProvider does not declare it.
+        embed = getattr(self._provider, "embed")
+        return cast(List[List[float]], await embed(texts, model))
+
     async def _structured_rows(
-        self, system_prompt: str, rows: List[str], schema: Any, model: str
-    ) -> Any:
+        self,
+        system_prompt: str,
+        rows: List[str],
+        schema: Any,
+        model: str,
+        timeout: float = 60,
+        reasoning_effort: Optional[str] = None,
+    ) -> Tuple[Any, Optional[TokenUsage]]:
         # Both providers implement it; BaseAIProvider does not declare it.
-        # Temperature 0: the same rows should always read the same way.
+        # Temperature 0: the same rows should always read the same way (models
+        # that refuse it run at their default).
         structured_rows = getattr(self._provider, "structured_rows")
-        return await structured_rows(system_prompt, rows, schema, model, 0.0)
+        return await structured_rows(
+            system_prompt,
+            rows,
+            schema,
+            model,
+            0.0,
+            timeout=timeout,
+            reasoning_effort=reasoning_effort,
+        )
 
     # Provider-specific methods
     def get_provider_info(self) -> Dict[str, Any]:

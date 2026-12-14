@@ -47,6 +47,7 @@ httpx = "^0.25.0"  # For Ollama HTTP client
 # PDF Processing (review before upgrading - can break parsing)
 pdfplumber = "^0.11.0"  # For PDF text extraction
 PyPDF2 = "^3.0.1"  # Alternative PDF parser
+pgvector = "^0.5.1"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^7.4.0"

@@ -19,9 +19,8 @@ from app.domains.balance_points.models import BalancePoint
 from app.domains.brokers.models import Broker
 from app.domains.categories.models import Category, CategoryGroup, Person
 from app.domains.classification.models import (
-    CategoryTypeMapping,
     ClassificationEvent,
-    RowKnowledge,
+    TransactionEmbedding,
 )
 from app.domains.credit_cards.models import CreditCard
 from app.domains.installments.models import Installment, InstallmentPlan

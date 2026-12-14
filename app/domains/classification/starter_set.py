@@ -1,9 +1,4 @@
-"""A ready-made set of categories for a new account, already mapped to types.
-
-Groups hold categories; each category lists the families or types that go to
-it. Types left out (marketplace, refunds, money from a person) are ambiguous on
-purpose: they are decided per row.
-"""
+"""A ready-made set of categories for a new account, in groups."""
 
 from dataclasses import dataclass
 from typing import Literal, Tuple
@@ -14,7 +9,6 @@ Kind = Literal["expense", "income"]
 @dataclass(frozen=True)
 class StarterCategory:
     name: str
-    taxonomy_keys: Tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -24,8 +18,8 @@ class StarterGroup:
     categories: Tuple[StarterCategory, ...]
 
 
-def _c(name: str, *keys: str) -> StarterCategory:
-    return StarterCategory(name=name, taxonomy_keys=keys)
+def _c(name: str) -> StarterCategory:
+    return StarterCategory(name=name)
 
 
 STARTER_SET: Tuple[StarterGroup, ...] = (
@@ -33,85 +27,85 @@ STARTER_SET: Tuple[StarterGroup, ...] = (
         "Home",
         "expense",
         (
-            _c("Rent", "rent"),
-            _c("Condo", "condo_fee"),
-            _c("Bills", "bills"),
-            _c("Home upkeep", "home"),
+            _c("Rent"),
+            _c("Condo"),
+            _c("Bills"),
+            _c("Home upkeep"),
         ),
     ),
     StarterGroup(
         "Food",
         "expense",
         (
-            _c("Restaurants", "food_drink"),
-            _c("Delivery", "delivery"),
-            _c("Groceries", "groceries"),
+            _c("Restaurants"),
+            _c("Delivery"),
+            _c("Groceries"),
         ),
     ),
     StarterGroup(
         "Transport",
         "expense",
         (
-            _c("Rides", "ride_hailing", "taxi"),
-            _c("Public transit", "public_transit"),
-            _c("Car", "transport"),
+            _c("Rides"),
+            _c("Public transit"),
+            _c("Car"),
         ),
     ),
     StarterGroup(
         "Health",
         "expense",
         (
-            _c("Pharmacy", "pharmacy"),
-            _c("Health plan", "health_plan"),
-            _c("Doctors & exams", "health"),
-            _c("Gym", "gym_fitness"),
+            _c("Pharmacy"),
+            _c("Health plan"),
+            _c("Doctors & exams"),
+            _c("Gym"),
         ),
     ),
     StarterGroup(
         "Shopping",
         "expense",
         (
-            _c("Clothes", "clothing"),
-            _c("Electronics", "electronics"),
-            _c("Shopping", "shopping"),
-            _c("Personal care", "personal_care"),
+            _c("Clothes"),
+            _c("Electronics"),
+            _c("Shopping"),
+            _c("Personal care"),
         ),
     ),
     StarterGroup(
         "Fun",
         "expense",
         (
-            _c("Subscriptions", "subscriptions"),
-            _c("Going out", "entertainment"),
-            _c("Travel", "travel"),
+            _c("Subscriptions"),
+            _c("Going out"),
+            _c("Travel"),
         ),
     ),
     StarterGroup(
         "Life",
         "expense",
         (
-            _c("Education", "education"),
-            _c("Pets", "pets"),
-            _c("Gifts & donations", "gifts_donations"),
+            _c("Education"),
+            _c("Pets"),
+            _c("Gifts & donations"),
         ),
     ),
     StarterGroup(
         "Fees & taxes",
         "expense",
         (
-            _c("Fees & interest", "bank_fees", "interest_charges"),
-            _c("Taxes", "taxes"),
-            _c("Insurance", "insurance"),
+            _c("Fees & interest"),
+            _c("Taxes"),
+            _c("Insurance"),
         ),
     ),
     StarterGroup(
         "Earnings",
         "income",
         (
-            _c("Salary", "salary"),
-            _c("Extra income", "freelance"),
-            _c("Yield", "interest_income"),
-            _c("Cashback", "cashback"),
+            _c("Salary"),
+            _c("Extra income"),
+            _c("Yield"),
+            _c("Cashback"),
         ),
     ),
 )

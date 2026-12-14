@@ -185,8 +185,7 @@ class SeedContext:
         return self.cards[name]
 
     def starter_categories(self) -> None:
-        """The starter set a new account can pick: its groups, categories and
-        their type mappings, so imports get suggestions from the start."""
+        """The starter set a new account can pick: its groups and categories."""
         ClassificationService(self.db).create_starter_set(self.user_id)
         for category in self.db.scalars(
             select(Category).where(Category.user_id == self.user_id)
@@ -428,7 +427,7 @@ def reset_user_data(db: Session, user_id: UUID) -> None:
     db.execute(delete(BalancePoint).where(BalancePoint.account_id.in_(accounts)))
     db.execute(delete(Account).where(Account.user_id == user_id))
     db.execute(delete(Broker).where(Broker.user_id == user_id))
-    # A vendor's aliases go with it; a category's type mappings go with it.
+    # A vendor's aliases go with it.
     db.execute(delete(Vendor).where(Vendor.user_id == user_id))
     db.execute(delete(Category).where(Category.user_id == user_id))
     db.execute(delete(CategoryGroup).where(CategoryGroup.user_id == user_id))

@@ -9,34 +9,35 @@ from app.domains.transactions.schemas import TransactionData
 
 class AIResponse(BaseModel, ABC):
     """Base class for all AI responses"""
+
     provider: str = Field(description="AI provider used")
     model: str = Field(description="Model used for generation")
     success: bool = Field(description="Whether the request was successful")
     error: Optional[str] = Field(default=None, description="Error message if failed")
 
 
-
-
-
-
 # ============================================================================
 # CREDIT CARD INVOICE MODELS (Credit card specific)
 # ============================================================================
 
+
 class InstallmentOption(BaseModel):
     """Credit card installment option"""
+
     months: int = Field(description="Number of months")
     total: str = Field(description="Total amount for installment")
 
 
 class NextDueInfo(BaseModel):
     """Next payment due information for credit cards"""
+
     amount: str = Field(description="Next payment amount")
     balance: str = Field(description="Current balance")
 
 
 class InvoiceRowSuggestion(TransactionData):
     """One invoice row as the AI reads it. The parser re-checks every field."""
+
     kind: InvoiceRowKind = Field(
         description="purchase | refund | cashback | payment | fee | interest | tax | credit"
     )
@@ -54,6 +55,7 @@ class InvoiceRowSuggestion(TransactionData):
 
 class CreditCardInvoiceData(BaseModel):
     """Structured credit card invoice data"""
+
     total_due: str = Field(description="Total amount due on the credit card")
     due_date: str = Field(description="Payment due date")
     period: str = Field(description="Billing period")
@@ -61,51 +63,71 @@ class CreditCardInvoiceData(BaseModel):
     opening_balance: Optional[str] = Field(
         default=None, description="Previous invoice balance, when printed"
     )
-    installment_options: List[InstallmentOption] = Field(default_factory=list, description="Available installment payment options")
+    installment_options: List[InstallmentOption] = Field(
+        default_factory=list, description="Available installment payment options"
+    )
     payments: List[InvoiceRowSuggestion] = Field(
         default_factory=list,
         description="Payments of previous invoices; never purchases",
     )
-    transactions: List[InvoiceRowSuggestion] = Field(default_factory=list, description="List of transactions")
-    next_due_info: Optional[NextDueInfo] = Field(default=None, description="Information about next payment due")
+    transactions: List[InvoiceRowSuggestion] = Field(
+        default_factory=list, description="List of transactions"
+    )
+    next_due_info: Optional[NextDueInfo] = Field(
+        default=None, description="Information about next payment due"
+    )
 
 
 # ============================================================================
 # BANK STATEMENT MODELS (Bank account specific)
 # ============================================================================
 
+
 class BankStatementData(BaseModel):
     """Structured bank account statement data"""
-    period: str = Field(description="Statement period (e.g., '01/01/2025 - 31/01/2025')")
-    opening_balance: str = Field(default="", description="Opening balance at start of period")
+
+    period: str = Field(
+        description="Statement period (e.g., '01/01/2025 - 31/01/2025')"
+    )
+    opening_balance: str = Field(
+        default="", description="Opening balance at start of period"
+    )
     closing_balance: str = Field(description="Closing balance at end of period")
-    transactions: List[TransactionData] = Field(default_factory=list, description="List of transactions with signed amounts")
+    transactions: List[TransactionData] = Field(
+        default_factory=list, description="List of transactions with signed amounts"
+    )
 
 
 # ============================================================================
 # LEGACY/COMPATIBILITY MODEL (For backward compatibility)
 # ============================================================================
 
+
 class FinancialData(BaseModel):
     """
     Legacy financial document data model.
-    
+
     DEPRECATED: Use CreditCardInvoiceData or BankStatementData instead.
     Kept for backward compatibility with existing code.
     """
+
     period: str = Field(description="Billing/statement period")
-    
+
     # Credit card fields (optional for bank statements)
     total_due: str = Field(default="", description="Total amount due")
     due_date: str = Field(default="", description="Payment due date")
     min_payment: str = Field(default="", description="Minimum payment amount")
     installment_options: List[InstallmentOption] = Field(default_factory=list)
     next_due_info: Optional[NextDueInfo] = Field(default=None)
-    
+
     # Bank statement fields (optional for credit cards)
-    opening_balance: str = Field(default="", description="Opening balance (bank statements)")
-    closing_balance: str = Field(default="", description="Closing balance (bank statements)")
-    
+    opening_balance: str = Field(
+        default="", description="Opening balance (bank statements)"
+    )
+    closing_balance: str = Field(
+        default="", description="Closing balance (bank statements)"
+    )
+
     # Common fields
     transactions: List[TransactionData] = Field(default_factory=list)
 
@@ -114,9 +136,13 @@ class FinancialData(BaseModel):
 # RESPONSE MODELS
 # ============================================================================
 
+
 class FinancialParsingResponse(AIResponse):
     """Response from financial document parsing"""
-    data: Optional[FinancialData] = Field(default=None, description="Parsed financial data")
+
+    data: Optional[FinancialData] = Field(
+        default=None, description="Parsed financial data"
+    )
     invoice: Optional[CreditCardInvoiceData] = Field(
         default=None, description="Credit card invoice as parsed, with every field"
     )
@@ -124,51 +150,73 @@ class FinancialParsingResponse(AIResponse):
 
 
 # ============================================================================
-# ROW UNDERSTANDING (import categorization)
+# IMPORT CLASSIFICATION
 # ============================================================================
 
 
-class RowReading(BaseModel):
-    """One bank text as the AI reads it. Unknown keys are dropped afterwards."""
-
-    index: int = Field(description="Position of the text in the request")
-    vendor_name: Optional[str] = Field(
-        description="The business's usual name, e.g. 'Uber', or null"
-    )
-    type_key: Optional[str] = Field(description="One key from the type list, or null")
-
-
-class RowReadings(BaseModel):
-    rows: List[RowReading]
-
-
-class RowUnderstandingResponse(AIResponse):
-    readings: List[RowReading] = Field(default_factory=list)
-
-
-class CategoryRecommendation(BaseModel):
-    """The category the AI recommends for one row: one of the user's, or a new
-    one for the user to approve."""
+class RowClassification(BaseModel):
+    """What the AI decides for one import row: its vendor, its category (one of
+    the user's, or a new one for the user to approve) and what kind of money
+    it is."""
 
     index: int = Field(description="Position of the row in the request")
+    nature: Literal["spending", "income", "moves_money", "not_a_transaction"] = Field(
+        description=(
+            "spending: money spent (refunds included); income: money earned; "
+            "moves_money: only moves the user's own money (a credit card bill "
+            "payment, a transfer between their own accounts, an investment); "
+            "not_a_transaction: a line that is no transaction (a bank notice)"
+        )
+    )
+    vendor: Optional[str] = Field(
+        description=(
+            "The business: one of the user's vendors written exactly as listed, "
+            "or its usual name. null for a person or when unknown"
+        )
+    )
     category: Optional[str] = Field(
         description=(
-            "One of the user's category names as written, or a short new one. "
-            "null when the row takes no category"
+            "One of the user's categories written exactly as listed, or a short "
+            "new one. null when the row takes no category"
         )
     )
     group: Optional[str] = Field(
         description="For a new category, the group it would sit in, or null"
     )
     confidence: Literal["high", "medium", "low"] = Field(
-        description="high: clear from the row; medium: likely; low: a guess"
+        description="high: clear; medium: likely; low: a guess"
     )
-    reason: str = Field(description="One short sentence the user will read")
+    reason: str = Field(
+        description=(
+            "One short sentence the user will read; name the saved transaction "
+            "you followed, if any"
+        )
+    )
 
 
-class CategoryRecommendations(BaseModel):
-    rows: List[CategoryRecommendation]
+class RowClassifications(BaseModel):
+    rows: List[RowClassification]
 
 
-class CategoryRecommendationResponse(AIResponse):
-    recommendations: List[CategoryRecommendation] = Field(default_factory=list)
+class TokenUsage(BaseModel):
+    """Tokens one AI call used. Reasoning tokens are billed as output and are
+    already counted in output_tokens; cached input is counted in input_tokens."""
+
+    input_tokens: int = 0
+    cached_input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+
+    def plus(self, other: "TokenUsage") -> "TokenUsage":
+        return TokenUsage(
+            input_tokens=self.input_tokens + other.input_tokens,
+            cached_input_tokens=self.cached_input_tokens + other.cached_input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+            reasoning_tokens=self.reasoning_tokens + other.reasoning_tokens,
+        )
+
+
+class RowClassificationResponse(AIResponse):
+    rows: List[RowClassification] = Field(default_factory=list)
+    # None: the provider doesn't report it
+    usage: Optional[TokenUsage] = None

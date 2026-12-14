@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from typing import Any, Dict, List, Optional, Type
+from typing import Any, Dict, List, Optional, Tuple, Type
 
 import httpx
 from pydantic import BaseModel
@@ -18,6 +18,7 @@ from ..models.responses import (
     FinancialParsingResponse,
     InstallmentOption,
     NextDueInfo,
+    TokenUsage,
     TransactionData,
 )
 
@@ -195,8 +196,11 @@ class OllamaProvider(BaseAIProvider):
         schema: Type[BaseModel],
         model: Optional[str],
         temperature: float,
-    ) -> BaseModel:
-        """Ask about numbered rows; the answer must match `schema`. Raises on failure."""
+        timeout: float = 60,
+        reasoning_effort: Optional[str] = None,
+    ) -> Tuple[BaseModel, Optional[TokenUsage]]:
+        """Ask about numbered rows; the answer must match `schema`. Raises on
+        failure. Ollama reports no token usage and takes no reasoning effort."""
         numbered = "\n".join(f"{i}. {row}" for i, row in enumerate(rows))
         payload = {
             "model": model or self.default_model,
@@ -208,11 +212,11 @@ class OllamaProvider(BaseAIProvider):
             "format": schema.model_json_schema(),
             "options": {"temperature": temperature},
         }
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        async with httpx.AsyncClient(timeout=max(self.timeout, timeout)) as client:
             response = await client.post(f"{self.base_url}/api/chat", json=payload)
             response.raise_for_status()
         content = response.json().get("message", {}).get("content", "")
-        return schema.model_validate_json(content)
+        return schema.model_validate_json(content), None
 
     def _parse_financial_data(self, data: Dict[str, Any]) -> FinancialData:
         """Convert raw JSON to FinancialData model"""

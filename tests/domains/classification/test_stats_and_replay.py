@@ -7,19 +7,17 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.orm import Session
 
-from app.core.ai.models.responses import (
-    CategoryRecommendationResponse,
-    RowReading,
-    RowUnderstandingResponse,
-)
+from app.core.config import Settings
 from app.db.connection_and_session import get_engine
 from app.domains.categories.models import Category
-from app.domains.classification.models import ClassificationEvent, RowKnowledge
+from app.domains.classification.models import (
+    ClassificationEvent,
+    TransactionEmbedding,
+)
 from app.domains.classification.replay import replay
 from app.domains.classification.service import ClassificationService
-from app.domains.classification.taxonomy import TAXONOMY_VERSION
-from app.domains.classification.understanding import knowledge_key
 from app.domains.transactions.models import Transaction
+from tests.domains.classification.fake_ai import FakeAI, answer
 from tests.domains.sample_world import make_world
 
 
@@ -86,81 +84,91 @@ def test_stats_count_outcomes_by_source_best_first(db, world):
     assert recent.rows[0].total == 1
 
 
-class FakeAI:
-    """Reads every text as ride-hailing."""
-
-    def __init__(self):
-        self.read = []
-
-    async def understand_rows(self, rows, type_list, model=None):
-        self.read += rows
-        return RowUnderstandingResponse(
-            provider="fake",
-            model="fake-1",
-            success=True,
-            readings=[
-                RowReading(index=i, vendor_name="Uber", type_key="ride_hailing")
-                for i in range(len(rows))
-            ],
-        )
-
-    async def recommend_categories(self, rows, categories, model=None):
-        return CategoryRecommendationResponse(
-            provider="fake", model="fake-1", success=True
-        )
-
-
-@pytest.fixture
-def saved_uber(db, world):
-    """An Uber row the user saved by hand as Rides, and one left uncategorized."""
-    db.query(RowKnowledge).delete()
-    rides = category(db, world, "Rides")
+def saved(db, world, description, amount, category_name=None, **fields):
     transaction = Transaction(
         user_id=world.user.id,
         broker_id=world.broker.id,
         account_id=world.account.id,
         date=datetime(2026, 10, 2),
-        amount=Decimal("23.90"),
-        description="Paypal *Uber do Brasi",
+        amount=Decimal(amount),
+        description=description,
         movement_type="expense",
         is_paid=True,
+        category_id=category(db, world, category_name).id if category_name else None,
+        **fields,
     )
     db.add(transaction)
     db.flush()
-    event(
-        db, world, "manual", transaction_id=transaction.id, final_category_id=rides.id
-    )
-    # Rows the user left without a category don't count
-    event(db, world, "manual", transaction_id=transaction.id)
-    db.commit()
     return transaction
 
 
-def test_replay_with_ai_reads_afresh_and_remembers_nothing(db, world, saved_uber):
-    ai = FakeAI()
-    report = asyncio.run(replay(db, world.user.id, ai, ai_enabled=True))
-
-    assert (report.compared, report.agreed_then, report.agreed_now) == (1, 0, 1)
-    assert report.by_source == {"type_mapping": [1, 1]}
-    assert report.differences == [("Paypal *Uber do Brasi", "Rides", "—", "Rides")]
-    assert "Agreed now:    1 (100%)" in report.lines()
-    assert ai.read == ["uber do brasi"]
-    assert db.query(RowKnowledge).count() == 0
-
-
-def test_replay_without_ai_uses_what_was_read_before(db, world, saved_uber):
-    db.add(
-        RowKnowledge(
-            key=knowledge_key("uber do brasi"),
-            clean_text="uber do brasi",
-            vendor_name="Uber",
-            type_key="ride_hailing",
-            taxonomy_version=TAXONOMY_VERSION,
-            model="fake-1",
-        )
+@pytest.fixture
+def history(db, world, monkeypatch):
+    monkeypatch.setattr(
+        Settings, "classification_embedding_model", property(lambda _: "fake-embed")
     )
+    saved(db, world, "Amazon - Parcela 7/10", "546.33", "Electronics")
+    saved(db, world, "Amazon - Parcela 8/10", "546.33", "Electronics")
+    saved(db, world, "Paypal *Uber do Brasi", "23.90", "Rides")
+    # Rows left without a category aren't replayed
+    saved(db, world, "Pagamento de boleto efetuado FREE VISA", "3000.00")
     db.commit()
 
-    report = asyncio.run(replay(db, world.user.id))
 
-    assert report.agreed_now == 1
+def test_replay_hides_each_rows_own_answer_and_keeps_nothing(db, world, history):
+    ai = FakeAI({"parcela": answer("Electronics"), "uber": answer("Shopping")})
+    report = asyncio.run(replay(db, world.user.id, ai, ai_enabled=True))
+
+    assert (report.compared, report.agreed) == (3, 2)
+    assert (report.suggested, report.agreed_suggested) == (3, 2)
+    assert report.by_source == {"ai": [3, 2]}
+    assert report.misses == [
+        ("Paypal *Uber do Brasi", "Rides", "Shopping", "Reads as Shopping")
+    ]
+    by_text = {row["description"]: row["similar_saved"] for row in ai.sent}
+    # Each row sees the other installment, never itself
+    near_8 = [s["description"] for s in by_text["Amazon - Parcela 8/10"]]
+    assert "Amazon - Parcela 7/10" in near_8
+    assert "Amazon - Parcela 8/10" not in near_8
+    assert "Paypal *Uber do Brasi" not in [
+        s["description"] for s in by_text["Paypal *Uber do Brasi"]
+    ]
+    # The embeddings made for the replay are rolled back
+    assert (
+        db.query(TransactionEmbedding)
+        .filter(TransactionEmbedding.user_id == world.user.id)
+        .count()
+        == 0
+    )
+    assert "Same category as saved:  2 (67%)" in report.lines()
+
+
+def test_replay_asks_the_given_model_and_counts_its_tokens(db, world, history):
+    ai = FakeAI({"parcela": answer("Electronics")})
+    report = asyncio.run(
+        replay(
+            db,
+            world.user.id,
+            ai,
+            ai_enabled=True,
+            ai_model="small-model",
+            reasoning_effort="low",
+        )
+    )
+
+    assert ai.asked == [("small-model", "low")]
+    assert (report.model, report.reasoning_effort) == ("small-model", "low")
+    assert report.ai_calls == 1
+    assert report.usage.model_dump() == {
+        "input_tokens": 300,
+        "cached_input_tokens": 50,
+        "output_tokens": 30,
+        "reasoning_tokens": 6,
+    }
+    assert "  output tokens    30 (6 reasoning)" in report.lines()
+
+
+def test_replay_without_ai_only_has_the_users_rules(db, world, history):
+    report = asyncio.run(replay(db, world.user.id))
+    assert (report.compared, report.agreed) == (3, 0)
+    assert report.by_section == {"needs_you": 3}

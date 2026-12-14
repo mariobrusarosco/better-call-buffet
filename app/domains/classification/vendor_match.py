@@ -1,8 +1,9 @@
 """Which of the user's vendors an import row is.
 
-In order: an alias the user taught (the longest one that fits), the vendor name
-the reader found equal to one of the user's vendors, or a new vendor to
-propose. A proposed vendor is only created when the user saves the row.
+An alias the user taught (the longest one that fits the bank text) is the
+user's own rule and is found before the AI is asked. Otherwise the AI names the
+business, and that name is matched to the user's vendors or proposed as a new
+one. A proposed vendor is only created when the user saves the row.
 """
 
 from dataclasses import dataclass
@@ -11,8 +12,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.domains.classification.clean_text import fold
-from app.domains.classification.understanding import RowUnderstanding
+from app.domains.classification.clean_text import CleanedText, fold
 from app.domains.vendors.models import Vendor, VendorAlias
 
 MatchKind = Literal["alias", "name", "new"]
@@ -41,6 +41,7 @@ def _starts_with(text: str, alias: str) -> bool:
 class VendorMatcher:
     def __init__(self, db: Session, user_id: UUID):
         vendors = db.query(Vendor).filter(Vendor.user_id == user_id).all()
+        self.vendors: List[Vendor] = vendors
         self.by_id: Dict[UUID, Vendor] = {cast(UUID, v.id): v for v in vendors}
         self.by_name: Dict[str, Vendor] = {fold(cast(str, v.name)): v for v in vendors}
         aliases = db.query(VendorAlias).filter(VendorAlias.user_id == user_id).all()
@@ -51,23 +52,12 @@ class VendorMatcher:
             reverse=True,
         )
 
-    def match(self, row: RowUnderstanding) -> VendorMatch:
-        cleaned = row.cleaned
-        # Fees, investments and money to or from people have no vendor
+    def by_alias(self, cleaned: CleanedText) -> Optional[Vendor]:
+        """The vendor the user taught for this bank text, if any."""
+        # Fees and money to or from people have no vendor
         if cleaned.counterparty != "business" or cleaned.special == "fee":
-            return NO_VENDOR
-        vendor = self._by_alias(cleaned.text)
-        if vendor:
-            return VendorMatch(vendor, None, "alias")
-        name = (row.vendor_name or "").strip()
-        if not name:
-            return NO_VENDOR
-        vendor = self.by_name.get(fold(name))
-        if vendor:
-            return VendorMatch(vendor, None, "name")
-        return VendorMatch(None, name, "new")
-
-    def _by_alias(self, text: str) -> Optional[Vendor]:
+            return None
+        text = cleaned.text
         if not text:
             return None
         # The longest alias the text starts with
@@ -84,3 +74,20 @@ class VendorMatcher:
             and (alias.startswith(text) or text.startswith(alias))
         }
         return self.by_id[candidates.pop()] if len(candidates) == 1 else None
+
+    def match(self, cleaned: CleanedText, ai_name: Optional[str]) -> VendorMatch:
+        """The taught alias first, then the name the AI gave the business."""
+        # A fee is charged by the bank, not the business it names
+        if cleaned.special == "fee":
+            return NO_VENDOR
+        vendor = self.by_alias(cleaned)
+        if vendor:
+            return VendorMatch(vendor, None, "alias")
+        # A person is no vendor: the AI names none
+        name = (ai_name or "").strip()
+        if not name:
+            return NO_VENDOR
+        vendor = self.by_name.get(fold(name))
+        if vendor:
+            return VendorMatch(vendor, None, "name")
+        return VendorMatch(None, name[:100], "new")

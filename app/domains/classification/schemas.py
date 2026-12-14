@@ -7,46 +7,8 @@ from pydantic import BaseModel, Field, model_validator
 from app.domains.transactions.schemas import TransactionBulkIn, TransactionBulkResponse
 
 
-class TypeResponse(BaseModel):
-    key: str
-    label_en: str
-    label_pt: str
-    ambiguous: bool
-
-
-class FamilyResponse(BaseModel):
-    key: str
-    kind: Literal["expense", "income", "none"]
-    label_en: str
-    label_pt: str
-    types: List[TypeResponse]
-
-
-class TaxonomyResponse(BaseModel):
-    version: int
-    families: List[FamilyResponse]
-
-
-class MappingResponse(BaseModel):
-    taxonomy_key: str
-    category_id: UUID
-
-    class Config:
-        from_attributes = True
-
-
-class MappingsResponse(BaseModel):
-    mappings: List[MappingResponse]
-
-
-class MappingUpdate(BaseModel):
-    # null removes the mapping
-    category_id: Optional[UUID] = None
-
-
 class StarterCategoryPreview(BaseModel):
     name: str
-    taxonomy_keys: List[str]
 
 
 class StarterGroupPreview(BaseModel):
@@ -59,13 +21,20 @@ class StarterSetResponse(BaseModel):
     groups: List[StarterGroupPreview]
 
 
+class StarterSetCreated(BaseModel):
+    # How many categories were created
+    categories: int
+
+
 # ---- suggestions ----
 
 ImportKind = Literal["invoice", "statement"]
+# Suggestions now come from "vendor_rule" or "ai"; the other two are kept for
+# rows saved before (ADR 016)
 Source = Literal["vendor_rule", "vendor_history", "type_mapping", "ai"]
 Confidence = Literal["high", "medium", "low"]
 Section = Literal["needs_you", "suggested", "auto_filled", "not_spending"]
-Teach = Literal["once", "vendor", "type"]
+Teach = Literal["once", "vendor"]
 
 
 class SourceStats(BaseModel):
@@ -117,7 +86,10 @@ class SuggestionsRequest(BaseModel):
 class Understanding(BaseModel):
     clean_text: str
     vendor_name: Optional[str] = None
-    type_key: Optional[str] = None
+    # What kind of money the AI says the row is
+    nature: Optional[
+        Literal["spending", "income", "moves_money", "not_a_transaction"]
+    ] = None
     payment_method: Optional[str] = None
     marketplace: Optional[str] = None
     seller: Optional[str] = None
@@ -190,10 +162,8 @@ class ReviewRow(TransactionBulkIn):
     vendor: Optional[ReviewVendor] = None
     suggestion: Optional[SuggestionEcho] = None
     teach: Optional[Teach] = None
-    # From the suggestion: what the row reads as. The bank text is learned as
-    # the vendor's alias, and "type" teaching maps type_key.
+    # From the suggestion: the bank text, learned as the vendor's alias
     clean_text: Optional[str] = Field(default=None, max_length=255)
-    type_key: Optional[str] = Field(default=None, max_length=50)
 
 
 class SaveReviewRequest(BaseModel):

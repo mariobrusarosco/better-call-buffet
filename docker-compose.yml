@@ -38,7 +38,9 @@ services:
       start_period: 10s
 
   db:
-    image: postgres:15-alpine
+    # Postgres 15 with pgvector: import suggestions search saved transactions by
+    # similarity (ADR 016)
+    image: pgvector/pgvector:pg15
     volumes:
       - postgres_data:/var/lib/postgresql/data
     environment:
@@ -57,4 +59,6 @@ services:
 
 volumes:
   postgres_data:
-    name: better-call-buffet-db
+    # A new volume: the Alpine image's data (musl collation) isn't safe to reuse
+    # on Debian. The old one, better-call-buffet-db, is left as it was.
+    name: better-call-buffet-db-pgvector

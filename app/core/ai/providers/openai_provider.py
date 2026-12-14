@@ -1,7 +1,7 @@
 """OpenAI provider implementation"""
 import asyncio
 import os
-from typing import Dict, Any, List, Optional, Type
+from typing import Dict, Any, List, Optional, Tuple, Type
 
 from pydantic import BaseModel
 
@@ -14,10 +14,25 @@ from ..models.responses import (
     FinancialParsingResponse,
     FinancialData,
     CreditCardInvoiceData,
-    BankStatementData
+    BankStatementData,
+    TokenUsage,
 )
 from app.domains.statements.ai_prompts import get_bank_statement_prompt
 from app.domains.invoices.ai_prompts import get_credit_card_invoice_prompt
+
+
+def _usage(usage: Any) -> Optional[TokenUsage]:
+    """The tokens an OpenAI chat completion reports, if it reports them."""
+    if usage is None:
+        return None
+    prompt = getattr(usage, "prompt_tokens_details", None)
+    completion = getattr(usage, "completion_tokens_details", None)
+    return TokenUsage(
+        input_tokens=usage.prompt_tokens or 0,
+        cached_input_tokens=getattr(prompt, "cached_tokens", None) or 0,
+        output_tokens=usage.completion_tokens or 0,
+        reasoning_tokens=getattr(completion, "reasoning_tokens", None) or 0,
+    )
 
 
 class OpenAIProvider(BaseAIProvider):
@@ -217,6 +232,13 @@ class OpenAIProvider(BaseAIProvider):
             )
     
     
+    async def embed(self, texts: List[str], model: str) -> List[List[float]]:
+        """One embedding per text, in the order given. Raises on failure."""
+        response = await self._get_client().embeddings.create(
+            model=model, input=texts, timeout=60
+        )
+        return [item.embedding for item in sorted(response.data, key=lambda d: d.index)]
+
     async def structured_rows(
         self,
         system_prompt: str,
@@ -224,8 +246,14 @@ class OpenAIProvider(BaseAIProvider):
         schema: Type[BaseModel],
         model: Optional[str],
         temperature: float,
-    ) -> BaseModel:
-        """Ask about numbered rows; the answer must match `schema`. Raises on failure."""
+        timeout: float = 60,
+        reasoning_effort: Optional[str] = None,
+    ) -> Tuple[BaseModel, Optional[TokenUsage]]:
+        """Ask about numbered rows; the answer must match `schema`, with the
+        tokens the call used. Raises on failure.
+
+        `reasoning_effort`: for reasoning models ("low", "medium", ...); None
+        leaves the model's default."""
         numbered = "\n".join(f"{i}. {row}" for i, row in enumerate(rows))
         request: Dict[str, Any] = dict(
             model=model or self.default_model,
@@ -235,8 +263,10 @@ class OpenAIProvider(BaseAIProvider):
             ],
             response_format=schema,
             temperature=temperature,
-            timeout=60,
+            timeout=timeout,
         )
+        if reasoning_effort:
+            request["reasoning_effort"] = reasoning_effort
         client = self._get_client()
         from openai import BadRequestError
 
@@ -251,7 +281,7 @@ class OpenAIProvider(BaseAIProvider):
         parsed = response.choices[0].message.parsed
         if parsed is None:
             raise ValueError("OpenAI returned no structured answer")
-        return parsed
+        return parsed, _usage(response.usage)
 
     async def health_check(self) -> bool:
         """Check if OpenAI API is available"""

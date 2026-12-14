@@ -57,11 +57,18 @@ class Settings(BaseSettings):
     OLLAMA_MODEL: str
     OLLAMA_TIMEOUT: int
 
-    # Imports ask the AI to read bank texts it has never seen. Off: keyword rules only.
+    # Imports ask the AI for each row's vendor and category. Off: only the
+    # user's own vendor rules suggest anything.
     CLASSIFICATION_AI_ENABLED: bool = True
-    # The model that reads import rows and recommends their categories (OpenAI
-    # only). Empty: the provider's OPENAI_MODEL.
-    CLASSIFICATION_AI_MODEL: str = "gpt-5.5"
+    # The model that classifies import rows (OpenAI only). Empty: the
+    # provider's OPENAI_MODEL.
+    CLASSIFICATION_AI_MODEL: str = "gpt-5.4-mini"
+    # How hard a reasoning model thinks before answering ("low", "medium",
+    # ...). Empty: the model's default.
+    CLASSIFICATION_REASONING_EFFORT: str = ""
+    # Embeds saved transactions, to give the AI the user's most similar ones
+    # with each row (OpenAI only). Empty: no similar rows are looked up.
+    CLASSIFICATION_EMBEDDING_MODEL: str = "text-embedding-3-small"
 
     @property
     def is_production(self) -> bool:
@@ -81,6 +88,16 @@ class Settings(BaseSettings):
         if self.AI_PROVIDER.lower() != "openai":
             return None
         return self.CLASSIFICATION_AI_MODEL or None
+
+    @property
+    def classification_reasoning_effort(self) -> Optional[str]:
+        return self.CLASSIFICATION_REASONING_EFFORT or None
+
+    @property
+    def classification_embedding_model(self) -> Optional[str]:
+        if self.AI_PROVIDER.lower() != "openai":
+            return None
+        return self.CLASSIFICATION_EMBEDDING_MODEL or None
 
     def get_ai_config(self) -> Dict[str, Any]:
         """Get AI configuration for the current provider"""
