@@ -1,7 +1,6 @@
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 from uuid import UUID
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.domains.categories.models import Category, CategoryGroup, Person
@@ -129,16 +128,3 @@ class CategoryRepository:
         ).update({Transaction.person_id: to_id}, synchronize_session=False)
 
     # ---- usage counts ----
-
-    def count_transactions_by(self, column: Any, user_id: UUID) -> Dict[UUID, int]:
-        rows = (
-            self.db.query(column, func.count())
-            .filter(
-                Transaction.user_id == user_id,
-                Transaction.is_deleted.is_(False),
-                column.isnot(None),
-            )
-            .group_by(column)
-            .all()
-        )
-        return {key: count for key, count in rows}

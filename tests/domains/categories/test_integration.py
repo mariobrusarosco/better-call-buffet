@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError as PydanticValidationError
 
 from app.core.error_handlers import ValidationError
 from app.domains.categories.schemas import (
@@ -34,16 +35,12 @@ def service(db):
     return CategoryService(db)
 
 
-def test_me_is_created_once_and_counts_transactions_with_no_person(db, world, service):
-    world.add(10)
-    world.add(20)
-
+def test_me_is_created_once(db, world, service):
     first = service.get_classification(world.user.id)
     second = service.get_classification(world.user.id)
 
     assert [p.name for p in second.people] == ["Me"]
     assert first.people[0].id == second.people[0].id
-    assert second.people[0].transaction_count == 2
 
 
 def test_category_names_are_unique_ignoring_case(world, service):
@@ -181,3 +178,55 @@ def test_changing_the_type_drops_a_category_that_no_longer_fits(db, world, servi
     db.refresh(refreshed)
     assert refreshed.movement_type == "expense"
     assert refreshed.category_id is None
+
+
+def test_a_category_keeps_its_icon_and_color_until_cleared(world, service):
+    coffee = service.create_category(
+        CategoryCreate(name="Coffee", kind="expense", icon="coffee", color="amber"),
+        world.user.id,
+    )
+
+    # A rename alone leaves the look as it is
+    renamed = service.update_category(
+        coffee.id, CategoryUpdate(name="Cafés"), world.user.id
+    )
+    assert (renamed.icon, renamed.color) == ("coffee", "amber")
+
+    # null clears just the field it's sent for
+    cleared = service.update_category(
+        coffee.id, CategoryUpdate(icon=None), world.user.id
+    )
+    assert (cleared.icon, cleared.color) == (None, "amber")
+
+    listed = service.get_classification(world.user.id).categories
+    assert [(c.icon, c.color) for c in listed] == [(None, "amber")]
+
+
+def test_a_group_keeps_its_icon_and_color_until_cleared(world, service):
+    food = service.create_group(
+        GroupCreate(name="Food", kind="expense", icon="utensils", color="orange"),
+        world.user.id,
+    )
+
+    # A rename alone leaves the look as it is
+    renamed = service.update_group(food.id, GroupUpdate(name="Eating"), world.user.id)
+    assert (renamed.icon, renamed.color) == ("utensils", "orange")
+
+    # null clears just the field it's sent for, so the group falls back to a folder
+    cleared = service.update_group(food.id, GroupUpdate(color=None), world.user.id)
+    assert (cleared.icon, cleared.color) == ("utensils", None)
+
+    listed = service.get_classification(world.user.id).groups
+    assert [(g.icon, g.color) for g in listed] == [("utensils", None)]
+
+
+@pytest.mark.parametrize("key", ["Coffee", "shopping cart", "-amber", "a" * 51])
+def test_icon_and_color_keys_must_be_lowercase_dashed_names(key):
+    with pytest.raises(PydanticValidationError):
+        CategoryUpdate(icon=key)
+    with pytest.raises(PydanticValidationError):
+        CategoryCreate(name="Coffee", kind="expense", color=key)
+    with pytest.raises(PydanticValidationError):
+        GroupUpdate(icon=key)
+    with pytest.raises(PydanticValidationError):
+        GroupCreate(name="Food", kind="expense", color=key)

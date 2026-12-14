@@ -21,7 +21,6 @@ from app.domains.categories.schemas import (
     PersonUpdate,
 )
 from app.domains.transactions.constants import MovementType
-from app.domains.transactions.models import Transaction
 
 ME = "Me"
 
@@ -45,24 +44,9 @@ class CategoryService:
 
     def get_classification(self, user_id: UUID) -> ClassificationResponse:
         self.ensure_me(user_id)
-        category_counts = self.repository.count_transactions_by(
-            Transaction.category_id, user_id
-        )
-        person_counts = self.repository.count_transactions_by(
-            Transaction.person_id, user_id
-        )
-        people = self.repository.list_people(user_id)
-        # No person set means Me, so Me also counts those transactions.
-        unset = self._count_without_person(user_id)
         return ClassificationResponse(
             categories=[
-                CategoryResponse(
-                    id=c.id,
-                    name=c.name,
-                    kind=c.kind,
-                    group_id=c.group_id,
-                    transaction_count=category_counts.get(c.id, 0),
-                )
+                CategoryResponse.model_validate(c)
                 for c in self.repository.list_categories(user_id)
             ],
             groups=[
@@ -70,29 +54,9 @@ class CategoryService:
                 for g in self.repository.list_groups(user_id)
             ],
             people=[
-                PersonResponse(
-                    id=p.id,
-                    name=p.name,
-                    is_me=p.is_me,
-                    transaction_count=person_counts.get(p.id, 0)
-                    + (unset if p.is_me else 0),
-                )
-                for p in people
+                PersonResponse.model_validate(p)
+                for p in self.repository.list_people(user_id)
             ],
-        )
-
-    def _count_without_person(self, user_id: UUID) -> int:
-        return (
-            self.db.query(Transaction)
-            .filter(
-                Transaction.user_id == user_id,
-                Transaction.is_deleted.is_(False),
-                Transaction.person_id.is_(None),
-                Transaction.movement_type.in_(
-                    [MovementType.EXPENSE.value, MovementType.INCOME.value]
-                ),
-            )
-            .count()
         )
 
     # ---- categories ----
@@ -115,6 +79,8 @@ class CategoryService:
             normalized_name=normalize_name(data.name),
             kind=data.kind,
             group_id=data.group_id,
+            icon=data.icon,
+            color=data.color,
         )
         return self._save(category)
 
@@ -131,6 +97,10 @@ class CategoryService:
             if changes["group_id"]:
                 self._check_group_for(changes["group_id"], category.kind, user_id)
             category.group_id = changes["group_id"]
+        if "icon" in changes:
+            category.icon = changes["icon"]
+        if "color" in changes:
+            category.color = changes["color"]
         return self._save(category)
 
     def delete_category(
@@ -188,6 +158,8 @@ class CategoryService:
             normalized_name=normalize_name(data.name),
             kind=data.kind,
             parent_id=None,
+            icon=data.icon,
+            color=data.color,
         )
         if data.parent_id:
             self._check_parent(group, data.parent_id, user_id)
@@ -207,6 +179,10 @@ class CategoryService:
             if changes["parent_id"]:
                 self._check_parent(group, changes["parent_id"], user_id)
             group.parent_id = changes["parent_id"]
+        if "icon" in changes:
+            group.icon = changes["icon"]
+        if "color" in changes:
+            group.color = changes["color"]
         return self._save(group)
 
     def delete_group(self, group_id: UUID, user_id: UUID) -> None:

@@ -43,6 +43,9 @@ class CategoryGroup(Base):
         ForeignKey("category_groups.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # Same keys as a category's icon and color. Unset, the group shows a folder.
+    icon = Column(String(50), nullable=True)
+    color = Column(String(50), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
@@ -71,6 +74,10 @@ class Category(Base):
         ForeignKey("category_groups.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # Keys from lists the frontend owns: a Lucide icon name such as "shopping-cart"
+    # and a palette color such as "amber". Either can be unset.
+    icon = Column(String(50), nullable=True)
+    color = Column(String(50), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False

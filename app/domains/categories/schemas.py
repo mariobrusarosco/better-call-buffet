@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
@@ -7,6 +7,13 @@ CategoryKind = Literal["expense", "income"]
 
 # Groups inside groups stop here, so a tree can't grow without bounds.
 MAX_GROUP_DEPTH = 10
+
+# A category's or group's icon or color: a key from the frontend's lists, such as
+# "shopping-cart" or "amber". The API only checks its shape, so the lists can change
+# without a deploy.
+AppearanceKey = Annotated[
+    str, Field(max_length=50, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")
+]
 
 
 def _clean_name(value: Optional[str]) -> Optional[str]:
@@ -39,11 +46,16 @@ class _Renamable(BaseModel):
 class CategoryCreate(_Named):
     kind: CategoryKind
     group_id: Optional[UUID] = None
+    icon: Optional[AppearanceKey] = None
+    color: Optional[AppearanceKey] = None
 
 
 class CategoryUpdate(_Renamable):
     # null takes the category out of its group
     group_id: Optional[UUID] = None
+    # null clears the icon or color
+    icon: Optional[AppearanceKey] = None
+    color: Optional[AppearanceKey] = None
 
 
 class CategoryResponse(BaseModel):
@@ -51,7 +63,8 @@ class CategoryResponse(BaseModel):
     name: str
     kind: CategoryKind
     group_id: Optional[UUID] = None
-    transaction_count: int = 0
+    icon: Optional[str] = None
+    color: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -60,11 +73,16 @@ class CategoryResponse(BaseModel):
 class GroupCreate(_Named):
     kind: CategoryKind
     parent_id: Optional[UUID] = None
+    icon: Optional[AppearanceKey] = None
+    color: Optional[AppearanceKey] = None
 
 
 class GroupUpdate(_Renamable):
     # null moves the group to the top level
     parent_id: Optional[UUID] = None
+    # null clears the icon or color
+    icon: Optional[AppearanceKey] = None
+    color: Optional[AppearanceKey] = None
 
 
 class GroupResponse(BaseModel):
@@ -72,6 +90,8 @@ class GroupResponse(BaseModel):
     name: str
     kind: CategoryKind
     parent_id: Optional[UUID] = None
+    icon: Optional[str] = None
+    color: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -89,7 +109,6 @@ class PersonResponse(BaseModel):
     id: UUID
     name: str
     is_me: bool
-    transaction_count: int = 0
 
     class Config:
         from_attributes = True
