@@ -153,7 +153,7 @@ class DeprecatedAIClient:
         model: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
     ) -> RowClassificationResponse:
-        """Vendor, category and nature for every row of an import, in one call.
+        """Vendor and category for every row of an import, in one call.
 
         `rows` are JSON rows, each with the user's most similar saved
         transactions; `context` lists the user's categories, vendors and cards.

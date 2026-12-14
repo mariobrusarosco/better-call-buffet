@@ -155,29 +155,20 @@ class FinancialParsingResponse(AIResponse):
 
 
 class RowClassification(BaseModel):
-    """What the AI decides for one import row: its vendor, its category (one of
-    the user's, or a new one for the user to approve) and what kind of money
-    it is."""
+    """What the AI decides for one import row: its vendor and its category (one
+    of the user's, or a new one for the user to approve)."""
 
     index: int = Field(description="Position of the row in the request")
-    nature: Literal["spending", "income", "moves_money", "not_a_transaction"] = Field(
-        description=(
-            "spending: money spent (refunds included); income: money earned; "
-            "moves_money: only moves the user's own money (a credit card bill "
-            "payment, a transfer between their own accounts, an investment); "
-            "not_a_transaction: a line that is no transaction (a bank notice)"
-        )
-    )
     vendor: Optional[str] = Field(
         description=(
-            "The business: one of the user's vendors written exactly as listed, "
-            "or its usual name. null for a person or when unknown"
+            "Who the money went to or came from: one of the user's vendors "
+            "written exactly as listed, or a short name. null when unknown"
         )
     )
     category: Optional[str] = Field(
         description=(
             "One of the user's categories written exactly as listed, or a short "
-            "new one. null when the row takes no category"
+            "new one. null when nothing fits"
         )
     )
     group: Optional[str] = Field(

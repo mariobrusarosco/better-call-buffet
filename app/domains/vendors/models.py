@@ -103,6 +103,6 @@ class VendorAlias(Base):
         ForeignKey("vendors.id", ondelete="CASCADE"),
         nullable=False,
     )
-    # Folded text, as clean_text.fold() makes it
+    # Folded text, as classification.text.fold() makes it
     alias = Column(String(255), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

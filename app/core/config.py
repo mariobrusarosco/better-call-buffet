@@ -64,8 +64,10 @@ class Settings(BaseSettings):
     # provider's OPENAI_MODEL.
     CLASSIFICATION_AI_MODEL: str = "gpt-5.4-mini"
     # How hard a reasoning model thinks before answering ("low", "medium",
-    # ...). Empty: the model's default.
-    CLASSIFICATION_REASONING_EFFORT: str = ""
+    # ...). Empty: the model's default (set it empty for a model that doesn't
+    # reason). "medium" lets gpt-5.4-mini tell similar rows of the same payee
+    # from rows of others (ADR 016).
+    CLASSIFICATION_REASONING_EFFORT: str = "medium"
     # Embeds saved transactions, to give the AI the user's most similar ones
     # with each row (OpenAI only). Empty: no similar rows are looked up.
     CLASSIFICATION_EMBEDDING_MODEL: str = "text-embedding-3-small"

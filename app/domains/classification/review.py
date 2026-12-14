@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.error_handlers import NotFoundError, ValidationError
 from app.domains.categories.repository import CategoryRepository
-from app.domains.classification.clean_text import fold
+from app.domains.classification.text import fold
 from app.domains.classification.models import ClassificationEvent
 from app.domains.classification.schemas import (
     CreatedVendor,
@@ -54,8 +54,8 @@ class ReviewService:
         self.db.flush()
 
         for row, vendor_id in zip(request.rows, vendor_ids):
-            if vendor_id and row.clean_text:
-                self._learn_alias(user_id, vendor_id, fold(row.clean_text))
+            if vendor_id:
+                self._learn_alias(user_id, vendor_id, fold(row.description))
             self._teach(row, vendor_id, vendors, user_id)
         for vendor_id in request.autopilot_vendor_ids:
             vendor = self._vendor(vendor_id, user_id, vendors)

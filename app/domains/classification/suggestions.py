@@ -8,12 +8,12 @@ The AI decides, with the user's own data in front of it:
 - the user's categories, vendors and cards.
 
 It answers each row's vendor, category (one of the user's, or a new one the
-user approves), what kind of money it is, its confidence and why.
+user approves), its confidence and why.
 
 Code checks the answers and applies what the user set explicitly: a vendor's
 usual category ("Always for Uber") wins, and fills itself in on autopilot.
-Transfers and investments take no category: they go to "Not spending" without
-asking. With the AI off or failing, rows wait in "Needs you".
+Every row is treated the same: the user ignores what they don't want to count.
+With the AI off or failing, rows wait in "Needs you".
 """
 
 import json
@@ -29,7 +29,6 @@ from app.domains.brokers.models import Broker
 from app.domains.categories.models import Category
 from app.domains.categories.repository import CategoryRepository
 from app.domains.categories.service import category_fits
-from app.domains.classification.clean_text import CleanedText, clean_bank_text, fold
 from app.domains.classification.models import ClassificationEvent
 from app.domains.classification.schemas import (
     CategorySuggestion,
@@ -40,10 +39,10 @@ from app.domains.classification.schemas import (
     SuggestionRowOut,
     SuggestionsRequest,
     SuggestionsResponse,
-    Understanding,
     VendorSuggestion,
 )
 from app.domains.classification.similar import SimilarRow, SimilarTransactions
+from app.domains.classification.text import fold
 from app.domains.classification.vendor_match import VendorMatch, VendorMatcher
 from app.domains.credit_cards.models import CreditCard
 from app.domains.vendors.models import Vendor
@@ -54,7 +53,7 @@ AUTOPILOT_STREAK = 3
 AI_BATCH_SIZE = 300
 
 # What an AI writes when it means "nothing"
-_EMPTY_ANSWERS = {"", "null", "none", "n a", "unknown", "nenhum", "nenhuma"}
+_EMPTY_ANSWERS = {"", "null", "none", "n a", "unknown"}
 
 
 def _answer(value: Optional[str], limit: int = 100) -> Optional[str]:
@@ -72,20 +71,10 @@ class _Pick:
     proposed_name: Optional[str] = None
     proposed_kind: Optional[Literal["expense", "income"]] = None
     proposed_group: Optional[str] = None
-    # No spending or income: a transfer, an investment, a card bill, a notice
-    not_spending: bool = False
 
     @property
     def has_category(self) -> bool:
         return bool(self.category or self.proposed_name)
-
-
-def _moves_money(row: SuggestionRowIn) -> bool:
-    """Rows that can't take a category: transfers, investments, and an
-    invoice's payment of the card itself."""
-    return (
-        row.movement_type in ("transfer", "investment") or (row.kind or "") == "payment"
-    )
 
 
 def _similar_json(row: SimilarRow) -> Dict[str, Any]:
@@ -139,7 +128,6 @@ class SuggestionService:
     ) -> SuggestionsResponse:
         """`exclude[i]`: a saved transaction row i must not see as similar."""
         rows = request.rows
-        cleaned = [clean_bank_text(row.description) for row in rows]
         matcher = VendorMatcher(self.db, user_id)
         categories = {
             cast(UUID, c.id): c
@@ -150,46 +138,36 @@ class SuggestionService:
         # category needs no AI
         picks: List[_Pick] = []
         aliases: List[Optional[Vendor]] = []
-        for row, text in zip(rows, cleaned):
-            vendor = matcher.by_alias(text)
+        for row in rows:
+            vendor = matcher.by_alias(row.description)
             aliases.append(vendor)
-            if _moves_money(row):
-                picks.append(_Pick(not_spending=True))
-            else:
-                picks.append(self._usual(vendor, row, categories) or _Pick())
+            picks.append(self._usual(vendor, row, categories) or _Pick())
 
         answers: Dict[int, RowClassification] = {}
         if self.ai_client:
-            open_rows = [
-                i
-                for i, pick in enumerate(picks)
-                if not pick.not_spending and not pick.has_category
-            ]
+            open_rows = [i for i, pick in enumerate(picks) if not pick.has_category]
             answers = await self._classify(
-                user_id, rows, cleaned, aliases, open_rows, matcher, categories, exclude
+                user_id, rows, aliases, open_rows, matcher, categories, exclude
             )
 
         matches: List[VendorMatch] = []
         proposals: Dict[str, Tuple[str, Literal["expense", "income"]]] = {}
         for i, row in enumerate(rows):
             answer = answers.get(i)
-            match = matcher.match(cleaned[i], answer.vendor if answer else None)
+            match = matcher.match(row.description, answer.vendor if answer else None)
             matches.append(match)
             if answer is None:
                 continue
             picks[i] = self._from_ai(answer, row, categories, proposals)
             # The vendor the AI named may carry the user's rule
             usual = self._usual(match.vendor, row, categories)
-            if usual and not picks[i].not_spending:
+            if usual:
                 picks[i] = usual
 
         vendor_ids = {cast(UUID, m.vendor.id) for m in matches if m.vendor}
         streaks = self._accepted_streaks(user_id, vendor_ids)
         out = []
-        for i, (row, text, match, pick) in enumerate(
-            zip(rows, cleaned, matches, picks)
-        ):
-            answer = answers.get(i)
+        for row, match, pick in zip(rows, matches, picks):
             vendor = match.vendor
             offer = bool(
                 vendor
@@ -200,18 +178,6 @@ class SuggestionService:
             out.append(
                 SuggestionRowOut(
                     key=row.key,
-                    understanding=Understanding(
-                        clean_text=text.text,
-                        vendor_name=(
-                            cast(str, vendor.name) if vendor else match.proposed_name
-                        ),
-                        payment_method=text.payment_method,
-                        marketplace=text.marketplace,
-                        seller=text.seller,
-                        counterparty=text.counterparty,
-                        special=text.special,
-                        nature=answer.nature if answer else None,
-                    ),
                     vendor=VendorSuggestion(
                         id=cast(UUID, vendor.id) if vendor else None,
                         name=cast(str, vendor.name) if vendor else match.proposed_name,
@@ -253,7 +219,6 @@ class SuggestionService:
         self,
         user_id: UUID,
         rows: List[SuggestionRowIn],
-        cleaned: List[CleanedText],
         aliases: List[Optional[Vendor]],
         indexes: List[int],
         matcher: VendorMatcher,
@@ -272,7 +237,7 @@ class SuggestionService:
             exclude=[exclude[i] for i in indexes] if exclude else None,
         )
         lines = [
-            self._ai_line(rows[i], cleaned[i], aliases[i], similar[n])
+            self._ai_line(rows[i], aliases[i], similar[n])
             for n, i in enumerate(indexes)
         ]
         context = self._context(user_id, categories, matcher)
@@ -300,7 +265,6 @@ class SuggestionService:
     @staticmethod
     def _ai_line(
         row: SuggestionRowIn,
-        text: CleanedText,
         alias: Optional[Vendor],
         similar: List[SimilarRow],
     ) -> str:
@@ -310,8 +274,6 @@ class SuggestionService:
             "amount": f"{abs(row.amount):.2f}",
             "description": row.description.strip(),
         }
-        if text.installment:
-            line["installment"] = f"{text.installment[0]}/{text.installment[1]}"
         if row.kind:
             line["row_kind"] = row.kind
         if alias is not None:
@@ -369,15 +331,6 @@ class SuggestionService:
         proposals: Dict[str, Tuple[str, Literal["expense", "income"]]],
     ) -> _Pick:
         reason = _answer(answer.reason, limit=200)
-        if answer.nature in ("moves_money", "not_a_transaction"):
-            # A guess isn't enough to take a row out of the review
-            return _Pick(
-                source="ai",
-                confidence=answer.confidence,
-                reason=reason,
-                not_spending=answer.confidence != "low",
-            )
-
         name = _answer(answer.category, limit=50)
         if not name:
             return _Pick(source="ai", confidence=answer.confidence, reason=reason)
@@ -414,8 +367,6 @@ class SuggestionService:
 
     @staticmethod
     def _section(vendor: Optional[Vendor], pick: _Pick) -> Section:
-        if pick.not_spending:
-            return "not_spending"
         if not pick.has_category or pick.confidence == "low":
             return "needs_you"
         if vendor is not None and vendor.autopilot and pick.source == "vendor_rule":

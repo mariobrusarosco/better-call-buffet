@@ -74,9 +74,8 @@ class FakeAI:
         return [row for rows, _ in self.calls for row in rows]
 
 
-def answer(category=None, confidence="high", nature="spending", vendor=None, **more):
+def answer(category=None, confidence="high", vendor=None, **more):
     return dict(
-        nature=nature,
         vendor=vendor,
         category=category,
         group=more.pop("group", None),

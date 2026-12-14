@@ -1,7 +1,7 @@
 # ADR 016: Suggesting Categories on Import
 
 **Status:** Accepted (rewritten 2026-12-14: the AI decides, with the user's
-history; types removed)
+history; types removed. Same day: hand-written rules removed)
 **Date:** 2026-12-11
 
 ## Context
@@ -25,16 +25,16 @@ rule in front of the AI made answers worse, not better.
 ## Decision
 
 1. **The AI decides every row, in one call per import, with the user's
-   history.** Each row is sent as JSON (direction, amount, the bank's text,
-   installment, the invoice's row kind) together with the user's most similar
+   history.** Each row is sent as JSON (direction, amount, the bank's text as
+   printed, the invoice's row kind) together with the user's most similar
    saved transactions: their text, amount, month, and the category and vendor
    the user saved them with, or that they left them without one or ignored
    them. The AI also gets the user's categories (with group and kind),
    vendors (with their usual categories) and cards (name, brand, bank; never
-   numbers). For each row it answers the vendor, the category (one of the
-   user's, or a new one with a group), what kind of money it is (spending,
-   income, moves the user's own money, not a transaction), its confidence and
-   a reason naming the saved row it followed.
+   numbers). For each row it answers the vendor (who was paid or paid,
+   person or company alike), the category (one of the user's, or a new one
+   with a group), its confidence and a reason naming the saved row it
+   followed. A saved row of the same payee is the strongest evidence.
 
 2. **Similar rows by embedding (pgvector).** Every saved transaction's text is
    embedded (`CLASSIFICATION_EMBEDDING_MODEL`, default
@@ -47,28 +47,35 @@ rule in front of the AI made answers worse, not better.
 3. **Code checks, it doesn't decide.** A category must exist and fit the row's
    direction; a new name is proposed once for every row, and created only when
    the user approves it. High and medium answers are suggested; low ones and
-   rows with no answer wait in "Needs you". A row the AI says only moves money
-   (a card bill paid by boleto, a transfer to the user's own account) goes to
-   "Not spending", unless it is a guess.
+   rows with no answer wait in "Needs you".
 
 4. **The user's own rules win.** A vendor's usual category, set by the user
    ("Always for Uber"), decides its rows: found by a taught alias before the
    AI is asked (those rows aren't sent), or by the vendor the AI names. A
    vendor on autopilot fills its rows without asking, under "Auto-filled".
-   Transfers, investments and an invoice's payment of the card itself take no
-   category and aren't sent either.
+   An alias is the whole bank text, folded (case, accents and punctuation
+   ignored).
 
 5. **Review must accept.** Suggestions are never saved by themselves.
 
-6. **Without the AI** (off, failing, or another provider), only the user's
+6. **No hand-written rules about rows.** Every row is treated the same,
+   whatever its bank, payment method or type: no parsing of bank texts, no
+   person-or-company guess, no "not spending" answer. Transfers and
+   investments take a category like any row (spending doesn't count them). A
+   row the user doesn't want to count, they ignore. These rules were tried
+   and removed: each one overrode the user's own history (a Pix to the user's
+   trainer, saved before as Personal Trainer, was sent to "Not spending"
+   because Pix rows to other people had no category).
+
+7. **Without the AI** (off, failing, or another provider), only the user's
    rules suggest; every other row waits in "Needs you".
 
-7. **A starter set for new accounts**: ready-made groups and categories, only
+8. **A starter set for new accounts**: ready-made groups and categories, only
    for an account with none.
 
 The model is `CLASSIFICATION_AI_MODEL` (default `gpt-5.4-mini`), and
-`CLASSIFICATION_REASONING_EFFORT` sets a reasoning model's effort (empty: its
-default). gpt-5 models take only their default temperature, so the request
+`CLASSIFICATION_REASONING_EFFORT` sets a reasoning model's effort (default
+`medium`; empty: the model's default). gpt-5 models take only their default temperature, so the request
 retries without one. Each call logs the tokens it used.
 
 Why gpt-5.4-mini: on a replay of 200 saved rows (14 Dec 2026), gpt-5.5 gave
@@ -78,6 +85,19 @@ similar saved rows) is about 60% of the cost; reasoning was under 5%. Mini's
 misses are riskier: it followed a different purchase at the same store, gave
 a Pix to a person the category of a Pix to someone else, and put 3 real rows
 in Not spending. Switch back with `CLASSIFICATION_AI_MODEL=gpt-5.5`.
+
+After the hand-written rules were removed (same 200 rows, gpt-5.4-mini):
+
+| Effort  | Same as saved | Wrong suggestions | Output tokens | Cost  | Time  |
+| ------- | ------------- | ----------------- | ------------- | ----- | ----- |
+| default | 195 (98%)     | 5                 | 7,982         | $0.10 | 35 s  |
+| low     | 197 (98%)     | 3                 | 8,314         | $0.10 | 37 s  |
+| medium  | 197 (98%)     | 1                 | 18,717        | $0.15 | 107 s |
+
+Below `medium` it mixes up payees: a Pix to the user's trainer, whose earlier
+payment was saved as Personal Trainer, took the category of a Pix to someone
+else 3 times out of 3 at the default and 2 out of 4 at `low`; at `medium`, 4
+out of 4 were right (gpt-5.5: 3 out of 3).
 
 ## Measuring
 

@@ -33,7 +33,7 @@ ImportKind = Literal["invoice", "statement"]
 # rows saved before (ADR 016)
 Source = Literal["vendor_rule", "vendor_history", "type_mapping", "ai"]
 Confidence = Literal["high", "medium", "low"]
-Section = Literal["needs_you", "suggested", "auto_filled", "not_spending"]
+Section = Literal["needs_you", "suggested", "auto_filled"]
 Teach = Literal["once", "vendor"]
 
 
@@ -83,20 +83,6 @@ class SuggestionsRequest(BaseModel):
     model_config = {"populate_by_name": True}
 
 
-class Understanding(BaseModel):
-    clean_text: str
-    vendor_name: Optional[str] = None
-    # What kind of money the AI says the row is
-    nature: Optional[
-        Literal["spending", "income", "moves_money", "not_a_transaction"]
-    ] = None
-    payment_method: Optional[str] = None
-    marketplace: Optional[str] = None
-    seller: Optional[str] = None
-    counterparty: Optional[Literal["business", "person"]] = None
-    special: Optional[str] = None
-
-
 class VendorSuggestion(BaseModel):
     id: Optional[UUID] = None
     # The vendor's name, or the proposed name for a new one
@@ -121,7 +107,6 @@ class CategorySuggestion(BaseModel):
 
 class SuggestionRowOut(BaseModel):
     key: str
-    understanding: Understanding
     vendor: VendorSuggestion
     category: CategorySuggestion
     section: Section
@@ -162,8 +147,6 @@ class ReviewRow(TransactionBulkIn):
     vendor: Optional[ReviewVendor] = None
     suggestion: Optional[SuggestionEcho] = None
     teach: Optional[Teach] = None
-    # From the suggestion: the bank text, learned as the vendor's alias
-    clean_text: Optional[str] = Field(default=None, max_length=255)
 
 
 class SaveReviewRequest(BaseModel):

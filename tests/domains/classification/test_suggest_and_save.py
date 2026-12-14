@@ -36,8 +36,6 @@ ANSWERS = {
     "acme": answer("Salary"),
     "palpite": answer("Gifts", "low"),
     "lalamove": answer("Delivery", "medium", vendor="Lalamove"),
-    "banco pagador": answer(None, nature="moves_money", reason="Pays a card bill"),
-    "talvez fatura": answer(None, "low", nature="moves_money"),
     "parcela": answer("Electronics", vendor="Amazon"),
 }
 
@@ -90,7 +88,7 @@ def suggest(api, *rows, amount=10.0):
     return response.json()["rows"]
 
 
-def review_row(api, suggestion, **overrides):
+def review_row(api, suggestion, description="row", **overrides):
     row = {
         "key": suggestion["key"],
         "account_id": str(api.world.account.id),
@@ -98,7 +96,7 @@ def review_row(api, suggestion, **overrides):
         "is_paid": True,
         "date": "2026-11-10T00:00:00",
         "amount": 10.0,
-        "description": "row",
+        "description": description,
         "movement_type": "expense",
         "category_id": suggestion["category"]["id"],
         "suggestion": {
@@ -106,7 +104,6 @@ def review_row(api, suggestion, **overrides):
             "source": suggestion["category"]["source"],
             "confidence": suggestion["category"]["confidence"],
         },
-        "clean_text": suggestion["understanding"]["clean_text"],
     }
     vendor = suggestion["vendor"]
     if vendor["id"]:
@@ -135,9 +132,11 @@ def test_the_ai_classifies_every_row_of_the_import_in_one_call(api):
         ("Pagamento de fatura", {"kind": "payment"}),
         ("Amazonmktplc*Lojax", {}),
         ("Xpto Qwerty", {}),
-        ("Aplicacao Fundo Xpto", {"movement_type": "investment"}),
+        ("Aplicacao Fundo Bzz", {"movement_type": "investment"}),
     )
     assert len(api.ai.calls) == 1
+    # Every row is asked about, whatever its type
+    assert len(api.ai.sent) == 7
 
     assert uber["vendor"] == {
         "id": None,
@@ -147,21 +146,15 @@ def test_the_ai_classifies_every_row_of_the_import_in_one_call(api):
     }
     assert uber["category"]["id"] == str(category(api, "Rides").id)
     assert (uber["category"]["source"], uber["section"]) == ("ai", "suggested")
-    assert uber["understanding"]["payment_method"] == "paypal"
-    assert uber["understanding"]["nature"] == "spending"
+    assert "understanding" not in uber
 
     assert iof["category"]["id"] == str(category(api, "Fees & interest").id)
-    # A fee is the bank's, not the business it names
-    assert iof["vendor"]["match"] is None
+    # Whoever the AI names is the vendor
+    assert iof["vendor"]["proposed_name"] == "Cloudflare"
 
-    # The AI had nothing for the Pix: the user decides
-    assert (pix["section"], pix["category"]["id"]) == ("needs_you", None)
-
-    # Payments and investments take no category, and aren't asked about
-    assert bill["section"] == fund["section"] == "not_spending"
-    descriptions = [row["description"] for row in api.ai.sent]
-    assert "Pagamento de fatura" not in descriptions
-    assert "Aplicacao Fundo Xpto" not in descriptions
+    # The AI had nothing for these: the user decides
+    for row in (pix, bill, fund):
+        assert (row["section"], row["category"]["id"]) == ("needs_you", None)
 
     # A name the user has, whatever its case, is the user's category
     assert amazon["category"]["id"] == str(category(api, "Shopping").id)
@@ -176,7 +169,7 @@ def test_the_ai_classifies_every_row_of_the_import_in_one_call(api):
     )
     assert unknown["section"] == "needs_you"
 
-    # The AI sees the whole row
+    # The AI sees the whole row, as the bank wrote it
     [sent_amazon] = [r for r in api.ai.sent if r["description"] == "Amazonmktplc*Lojax"]
     assert sent_amazon == {
         "direction": "out",
@@ -210,7 +203,6 @@ def test_the_ai_sees_the_users_most_similar_saved_rows(api):
         "category": "Electronics",
         "month": "2026-10",
     }
-    assert sent["installment"] == "8/10"
     # Rows left without a category and ignored ones are shown as they are
     assert {
         "description": "Free Visa",
@@ -283,10 +275,8 @@ def test_money_in_is_classified_too_and_guesses_wait_for_the_user(api):
     )
 
 
-def test_the_ais_vendor_wins_over_the_person_guess(api):
-    # No CNPJ in the text, so the bank text reads as a person
+def test_a_pix_is_classified_like_any_other_row(api):
     [lalamove] = suggest(api, ("Transferência enviada pelo Pix Lalamove", {}))
-    assert lalamove["understanding"]["counterparty"] == "person"
     assert lalamove["vendor"]["proposed_name"] == "Lalamove"
     assert (lalamove["category"]["id"], lalamove["section"]) == (
         str(category(api, "Delivery").id),
@@ -294,7 +284,7 @@ def test_the_ais_vendor_wins_over_the_person_guess(api):
     )
 
 
-def test_the_ai_sends_a_card_bill_it_recognizes_to_not_spending(api):
+def test_the_ai_knows_the_users_cards_never_their_numbers(api):
     api.db.add(
         CreditCard(
             user_id=api.world.user.id,
@@ -306,16 +296,7 @@ def test_the_ai_sends_a_card_bill_it_recognizes_to_not_spending(api):
         )
     )
     api.db.flush()
-    bill, maybe = suggest(
-        api,
-        ("Pagamento de boleto efetuado BANCO PAGADOR", {}),
-        ("Pagamento de boleto efetuado TALVEZ FATURA", {}),
-    )
-    assert (bill["section"], bill["category"]["id"]) == ("not_spending", None)
-    assert bill["understanding"]["nature"] == "moves_money"
-    # A guess isn't enough: the user decides
-    assert maybe["section"] == "needs_you"
-    # The AI knows the user's cards, never their numbers
+    suggest(api, ("Pagamento de boleto efetuado BANCO PAGADOR", {}))
     [(_, context)] = api.ai.calls
     assert "- Click (visa, Test Broker)" in context
     assert "1234" not in context
@@ -365,8 +346,9 @@ def test_with_the_ai_down_rows_wait_for_the_user_and_rules_still_apply(api):
 
 
 def test_saving_teaches_the_vendor_and_its_bank_text(api):
-    [uber] = suggest(api, ("Paypal *Uber do Brasi", {}))
-    response = save(api, review_row(api, uber, teach="vendor"))
+    text = "Paypal *Uber do Brasi"
+    [uber] = suggest(api, (text, {}))
+    response = save(api, review_row(api, uber, description=text, teach="vendor"))
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["total_successful"] == 1
@@ -378,7 +360,7 @@ def test_saving_teaches_the_vendor_and_its_bank_text(api):
     assert vendor.usual_category_id == rides.id
     assert [
         a.alias for a in api.db.query(VendorAlias).filter_by(vendor_id=vendor.id)
-    ] == ["uber do brasi"]
+    ] == ["paypal uber do brasi"]
     saved_row = api.db.get(Transaction, body["results"][0]["transaction_id"])
     assert (saved_row.vendor_id, saved_row.category_id) == (vendor.id, rides.id)
     event = (
@@ -386,15 +368,21 @@ def test_saving_teaches_the_vendor_and_its_bank_text(api):
     )
     assert (event.source, event.outcome) == ("ai", "accepted")
 
-    # Next import: the alias finds Uber, its usual category wins without the AI
+    # Next import, the same text: the alias finds Uber, its usual category wins
+    # without the AI
     calls = len(api.ai.calls)
-    [again] = suggest(api, ("Dl*Uber do Brasil", {}))
+    [again] = suggest(api, (text, {}))
     assert again["vendor"]["match"] == "alias"
     assert (again["category"]["source"], again["category"]["confidence"]) == (
         "vendor_rule",
         "high",
     )
     assert len(api.ai.calls) == calls
+
+    # Another text: the AI names Uber, and Uber's usual category wins
+    [other] = suggest(api, ("Dl*Uber do Brasil", {}))
+    assert other["vendor"]["match"] == "name"
+    assert other["category"]["source"] == "vendor_rule"
 
 
 def test_a_vendor_the_ai_names_brings_its_usual_category(api):
@@ -448,3 +436,17 @@ def test_when_no_row_is_saved_nothing_is_kept(api):
     assert response.json()["created_vendors"] == []
     assert api.db.query(Vendor).filter_by(user_id=api.world.user.id).count() == 0
     assert api.db.query(VendorAlias).filter_by(user_id=api.world.user.id).count() == 0
+
+
+def test_a_transfer_or_an_investment_keeps_the_category_it_is_given(api):
+    [row] = suggest(api, ("Aplicacao Fundo Bzz", {"movement_type": "investment"}))
+    groceries = category(api, "Groceries")
+    response = save(
+        api,
+        review_row(
+            api, row, category_id=str(groceries.id), movement_type="investment"
+        ),
+    )
+    assert response.json()["total_successful"] == 1, response.text
+    saved_row = api.db.get(Transaction, response.json()["results"][0]["transaction_id"])
+    assert saved_row.category_id == groceries.id

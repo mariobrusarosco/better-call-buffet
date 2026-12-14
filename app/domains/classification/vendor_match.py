@@ -1,8 +1,8 @@
 """Which of the user's vendors an import row is.
 
 An alias the user taught (the longest one that fits the bank text) is the
-user's own rule and is found before the AI is asked. Otherwise the AI names the
-business, and that name is matched to the user's vendors or proposed as a new
+user's own rule and is found before the AI is asked. Otherwise the AI names who
+was paid, and that name is matched to the user's vendors or proposed as a new
 one. A proposed vendor is only created when the user saves the row.
 """
 
@@ -12,7 +12,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.domains.classification.clean_text import CleanedText, fold
+from app.domains.classification.text import fold
 from app.domains.vendors.models import Vendor, VendorAlias
 
 MatchKind = Literal["alias", "name", "new"]
@@ -52,12 +52,9 @@ class VendorMatcher:
             reverse=True,
         )
 
-    def by_alias(self, cleaned: CleanedText) -> Optional[Vendor]:
+    def by_alias(self, description: str) -> Optional[Vendor]:
         """The vendor the user taught for this bank text, if any."""
-        # Fees and money to or from people have no vendor
-        if cleaned.counterparty != "business" or cleaned.special == "fee":
-            return None
-        text = cleaned.text
+        text = fold(description)
         if not text:
             return None
         # The longest alias the text starts with
@@ -75,15 +72,11 @@ class VendorMatcher:
         }
         return self.by_id[candidates.pop()] if len(candidates) == 1 else None
 
-    def match(self, cleaned: CleanedText, ai_name: Optional[str]) -> VendorMatch:
-        """The taught alias first, then the name the AI gave the business."""
-        # A fee is charged by the bank, not the business it names
-        if cleaned.special == "fee":
-            return NO_VENDOR
-        vendor = self.by_alias(cleaned)
+    def match(self, description: str, ai_name: Optional[str]) -> VendorMatch:
+        """The taught alias first, then the name the AI gave."""
+        vendor = self.by_alias(description)
         if vendor:
             return VendorMatch(vendor, None, "alias")
-        # A person is no vendor: the AI names none
         name = (ai_name or "").strip()
         if not name:
             return NO_VENDOR

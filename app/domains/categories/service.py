@@ -27,12 +27,12 @@ ME = "Me"
 
 def category_fits(category_kind: str, movement_type: Optional[str]) -> bool:
     """Expenses take expense categories. Income takes either kind: an expense
-    category on income is a refund, and lowers that category's spending."""
+    category on income is a refund, and lowers that category's spending.
+    Transfers and investments take either kind too; spending doesn't count
+    them."""
     if movement_type == MovementType.EXPENSE.value:
         return category_kind == "expense"
-    if movement_type == MovementType.INCOME.value:
-        return True
-    return False
+    return True
 
 
 class CategoryService:
