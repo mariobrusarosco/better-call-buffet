@@ -106,4 +106,7 @@ class Person(Base):
     name = Column(String(100), nullable=False)
     normalized_name = Column(String(100), nullable=False)
     is_me = Column(Boolean, nullable=False, default=False, server_default="false")
+    # Same keys as a category's icon and color. Unset, the person shows a plain icon.
+    icon = Column(String(50), nullable=True)
+    color = Column(String(50), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

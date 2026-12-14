@@ -287,7 +287,11 @@ class CategoryService:
         self.ensure_me(user_id)
         self._check_person_name(user_id, data.name)
         person = Person(
-            user_id=user_id, name=data.name, normalized_name=normalize_name(data.name)
+            user_id=user_id,
+            name=data.name,
+            normalized_name=normalize_name(data.name),
+            icon=data.icon,
+            color=data.color,
         )
         return self._save(person)
 
@@ -295,9 +299,15 @@ class CategoryService:
         self, person_id: UUID, data: PersonUpdate, user_id: UUID
     ) -> Person:
         person = self.get_person(person_id, user_id)
-        self._check_person_name(user_id, data.name, person.id)
-        person.name = data.name
-        person.normalized_name = normalize_name(data.name)
+        changes = data.model_dump(exclude_unset=True)
+        if changes.get("name"):
+            self._check_person_name(user_id, changes["name"], person.id)
+            person.name = changes["name"]
+            person.normalized_name = normalize_name(changes["name"])
+        if "icon" in changes:
+            person.icon = changes["icon"]
+        if "color" in changes:
+            person.color = changes["color"]
         return self._save(person)
 
     def delete_person(

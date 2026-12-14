@@ -8,6 +8,7 @@ from app.domains.categories.schemas import (
     GroupCreate,
     GroupUpdate,
     PersonCreate,
+    PersonUpdate,
 )
 from app.domains.categories.service import CategoryService
 from app.domains.transactions.models import Transaction
@@ -220,6 +221,29 @@ def test_a_group_keeps_its_icon_and_color_until_cleared(world, service):
     assert [(g.icon, g.color) for g in listed] == [("utensils", None)]
 
 
+def test_a_person_keeps_their_icon_and_color_until_cleared(world, service):
+    mother = service.create_person(
+        PersonCreate(name="Mother", icon="heart", color="rose"), world.user.id
+    )
+
+    # A rename alone leaves the look as it is, and a look alone keeps the name
+    renamed = service.update_person(mother.id, PersonUpdate(name="Mom"), world.user.id)
+    assert (renamed.name, renamed.icon, renamed.color) == ("Mom", "heart", "rose")
+    recolored = service.update_person(
+        mother.id, PersonUpdate(color="violet"), world.user.id
+    )
+    assert (recolored.name, recolored.color) == ("Mom", "violet")
+
+    # null clears just the field it's sent for
+    cleared = service.update_person(mother.id, PersonUpdate(icon=None), world.user.id)
+    assert (cleared.icon, cleared.color) == (None, "violet")
+
+    people = service.get_classification(world.user.id).people
+    assert [(p.name, p.icon, p.color) for p in people if not p.is_me] == [
+        ("Mom", None, "violet")
+    ]
+
+
 @pytest.mark.parametrize("key", ["Coffee", "shopping cart", "-amber", "a" * 51])
 def test_icon_and_color_keys_must_be_lowercase_dashed_names(key):
     with pytest.raises(PydanticValidationError):
@@ -230,3 +254,5 @@ def test_icon_and_color_keys_must_be_lowercase_dashed_names(key):
         GroupUpdate(icon=key)
     with pytest.raises(PydanticValidationError):
         GroupCreate(name="Food", kind="expense", color=key)
+    with pytest.raises(PydanticValidationError):
+        PersonUpdate(icon=key)

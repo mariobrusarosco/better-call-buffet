@@ -8,7 +8,7 @@ CategoryKind = Literal["expense", "income"]
 # Groups inside groups stop here, so a tree can't grow without bounds.
 MAX_GROUP_DEPTH = 10
 
-# A category's or group's icon or color: a key from the frontend's lists, such as
+# A category's, group's or person's icon or color: a key from the frontend's lists, such as
 # "shopping-cart" or "amber". The API only checks its shape, so the lists can change
 # without a deploy.
 AppearanceKey = Annotated[
@@ -98,17 +98,22 @@ class GroupResponse(BaseModel):
 
 
 class PersonCreate(_Named):
-    pass
+    icon: Optional[AppearanceKey] = None
+    color: Optional[AppearanceKey] = None
 
 
-class PersonUpdate(_Named):
-    pass
+class PersonUpdate(_Renamable):
+    # null clears the icon or color
+    icon: Optional[AppearanceKey] = None
+    color: Optional[AppearanceKey] = None
 
 
 class PersonResponse(BaseModel):
     id: UUID
     name: str
     is_me: bool
+    icon: Optional[str] = None
+    color: Optional[str] = None
 
     class Config:
         from_attributes = True
