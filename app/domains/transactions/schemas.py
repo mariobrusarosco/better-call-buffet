@@ -235,6 +235,10 @@ class TransactionFilters(BaseModel):
     vendor_id: Optional[UUID] = None
     subscription_id: Optional[UUID] = None
 
+    # True: only ignored transactions; False: only counted ones (as Spending
+    # counts them). None: both.
+    ignored: Optional[bool] = None
+
     # Classification filters. Me's id also matches transactions with no person.
     category_ids: Optional[List[UUID]] = None
     uncategorized: Optional[bool] = None

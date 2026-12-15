@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -30,6 +30,13 @@ def get_user_transactions(
     page: int = Query(1, ge=1, description="Page number (1-based)"),
     per_page: int = Query(20, ge=1, le=100, description="Items per page (max 100)"),
     # Date range filters
+    date_basis: Literal["transaction", "competence"] = Query(
+        "transaction",
+        description=(
+            "competence: the range matches each row's competência month (card "
+            "purchases count in their invoice month), as Spending counts them"
+        ),
+    ),
     date_from: Optional[datetime] = Query(
         None, description="Filter transactions from this date"
     ),
@@ -48,6 +55,9 @@ def get_user_transactions(
     amount_max: Optional[float] = Query(None, description="Filter by maximum amount"),
     # Status filters
     is_paid: Optional[bool] = Query(None, description="Filter by payment status"),
+    ignored: Optional[bool] = Query(
+        None, description="false: only transactions that count; true: only ignored"
+    ),
     category_ids: Optional[List[UUID]] = Query(
         None, description="Only these categories"
     ),
@@ -105,6 +115,7 @@ def get_user_transactions(
     filters = TransactionFilters(
         page=page,
         per_page=per_page,
+        date_basis=date_basis,
         date_from=date_from,
         date_to=date_to,
         movement_type=final_movement_type,
@@ -112,6 +123,7 @@ def get_user_transactions(
         amount_min=amount_min,
         amount_max=amount_max,
         is_paid=is_paid,
+        ignored=ignored,
         category_ids=category_ids,
         uncategorized=uncategorized,
         person_ids=person_ids,

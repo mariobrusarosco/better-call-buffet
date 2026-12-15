@@ -400,6 +400,8 @@ class TransactionRepository:
         # Status filters
         if filters.is_paid is not None:
             query = query.filter(Transaction.is_paid == filters.is_paid)
+        if filters.ignored is not None:
+            query = query.filter(Transaction.ignored.is_(filters.ignored))
         if filters.has_installment is not None:
             query = query.filter(
                 Transaction.installment_id.isnot(None)
