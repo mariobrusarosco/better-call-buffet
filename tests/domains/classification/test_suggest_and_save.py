@@ -37,6 +37,9 @@ ANSWERS = {
     "palpite": answer("Gifts", "low"),
     "lalamove": answer("Delivery", "medium", vendor="Lalamove"),
     "parcela": answer("Electronics", vendor="Amazon"),
+    "personal trainer": answer("Groceries", followed=2),
+    "followed nothing": answer("Groceries", followed=None),
+    "followed too far": answer("Groceries", followed=9),
 }
 
 
@@ -197,6 +200,7 @@ def test_the_ai_sees_the_users_most_similar_saved_rows(api):
     [sent] = api.ai.sent
     nearest = sent["similar_saved"][0]
     assert nearest == {
+        "n": 1,
         "description": "Amazon - Parcela 7/10",
         "amount": "546.33",
         "direction": "out",
@@ -204,14 +208,17 @@ def test_the_ai_sees_the_users_most_similar_saved_rows(api):
         "month": "2026-10",
     }
     # Rows left without a category and ignored ones are shown as they are
-    assert {
+    free_visa = next(
+        s for s in sent["similar_saved"] if s["description"] == "Free Visa"
+    )
+    assert {k: v for k, v in free_visa.items() if k != "n"} == {
         "description": "Free Visa",
         "amount": "3000.00",
         "direction": "out",
         "category": None,
         "ignored": True,
         "month": "2026-11",
-    } in sent["similar_saved"]
+    }
     # Never another user's rows
     assert all("6/10" not in s["description"] for s in sent["similar_saved"])
     assert row["category"]["id"] == str(category(api, "Electronics").id)
@@ -457,37 +464,35 @@ def person(api, name):
     return someone
 
 
-def test_a_row_is_for_whoever_the_vendors_last_saved_row_was_for(api):
+def test_a_row_is_for_whoever_the_saved_row_the_ai_followed_was_for(api):
     mother = person(api, "Mother")
-    uber = Vendor(user_id=api.world.user.id, name="Uber")
-    api.db.add(uber)
-    api.db.flush()
-    saved(api, "Uber Trip", "20.00", vendor_id=uber.id, day=datetime(2026, 9, 1).date())
+    saved(api, "Personal Trainer Gym", "300.00", day=datetime(2026, 9, 1).date())
     saved(
         api,
-        "Uber Trip",
-        "20.00",
-        vendor_id=uber.id,
+        "Personal Trainer Pix",
+        "300.00",
         person_id=mother.id,
         day=datetime(2026, 10, 1).date(),
     )
 
-    [row] = suggest(api, ("Uber Trip", {}))
+    [row] = suggest(api, ("Personal Trainer Pix Gym", {}))
+
+    [sent] = api.ai.sent
+    # The fake answers followed=2: the second saved row it was shown
+    assert sent["similar_saved"][1]["description"] == "Personal Trainer Pix"
     assert row["person_id"] == str(mother.id)
-
-    # The most recent wins: saved for Me now, so Me
-    saved(
-        api, "Uber Trip", "20.00", vendor_id=uber.id, day=datetime(2026, 11, 1).date()
-    )
-    api.ai.calls.clear()
-    [row] = suggest(api, ("Uber Trip Again", {}))
-    assert row["person_id"] is None
+    # The AI never sees who a saved row is for
+    assert all("person" not in str(s) for s in sent["similar_saved"])
 
 
-def test_a_row_with_no_vendor_is_for_me(api):
-    [row] = suggest(api, ("xpto", {}))
-    assert row["vendor"]["id"] is None
-    assert row["person_id"] is None
+def test_no_row_followed_or_one_not_shown_means_no_one(api):
+    mother = person(api, "Mother")
+    saved(api, "Followed Nothing A", "50.00", person_id=mother.id)
+    saved(api, "Followed Too Far A", "50.00", person_id=mother.id)
+
+    rows = suggest(api, ("Followed Nothing B", {}), ("Followed Too Far B", {}))
+
+    assert [row["person_id"] for row in rows] == [None, None]
 
 
 def test_saving_the_review_keeps_who_each_row_is_for(api):

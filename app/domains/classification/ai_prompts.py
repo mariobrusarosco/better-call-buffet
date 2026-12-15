@@ -8,11 +8,14 @@ Each numbered line is a JSON row:
 - when known: row_kind (how the invoice labels the row), known_vendor (the
   vendor the user's own rules found)
 - similar_saved: the user's saved transactions whose descriptions read most
-  like this row, nearest first, each with the category (and vendor) THE USER
-  chose and the month. "category": null means the user saved it without one;
-  "ignored": true means the user doesn't count it.
+  like this row, nearest first, each numbered "n", with the category (and
+  vendor) THE USER chose and the month. "category": null means the user
+  saved it without one; "ignored": true means the user doesn't count it.
 
-For every row answer: vendor, category, group, confidence, reason.
+For every row answer: followed, vendor, category, group, confidence, reason.
+
+followed: the "n" of the similar_saved row whose answer you follow, or null
+when none is the same payee, business or purchase.
 
 THE USER'S SAVED TRANSACTIONS ARE THE EVIDENCE. Read each similar_saved
 description next to the row's: when one is the same payee, business or

@@ -10,8 +10,8 @@ The AI decides, with the user's own data in front of it:
 It answers each row's vendor, category (one of the user's, or a new one the
 user approves), its confidence and why.
 
-Who a row is for is copied, by code, from the user's most recent saved
-transaction with the same vendor.
+The AI also says which similar saved row it followed; who the row is for is
+copied from that saved row.
 
 Code checks the answers and applies what the user set explicitly: a vendor's
 usual category ("Always for Uber") wins, and fills itself in on autopilot.
@@ -48,7 +48,6 @@ from app.domains.classification.similar import SimilarRow, SimilarTransactions
 from app.domains.classification.text import fold
 from app.domains.classification.vendor_match import VendorMatch, VendorMatcher
 from app.domains.credit_cards.models import CreditCard
-from app.domains.transactions.models import Transaction
 from app.domains.vendors.models import Vendor
 
 # Accepted vendor-rule suggestions in a row before offering autopilot
@@ -81,8 +80,10 @@ class _Pick:
         return bool(self.category or self.proposed_name)
 
 
-def _similar_json(row: SimilarRow) -> Dict[str, Any]:
+def _similar_json(n: int, row: SimilarRow) -> Dict[str, Any]:
     saved: Dict[str, Any] = {
+        # What the AI answers in `followed`
+        "n": n,
         "description": row.description,
         "amount": f"{abs(row.amount):.2f}",
         "direction": "in" if row.movement_type == "income" else "out",
@@ -97,6 +98,17 @@ def _similar_json(row: SimilarRow) -> Dict[str, Any]:
     if row.date:
         saved["month"] = row.date.strftime("%Y-%m")
     return saved
+
+
+def _followed(
+    answer: Optional[RowClassification], similar: List[SimilarRow]
+) -> Optional[SimilarRow]:
+    """The saved row the AI says it followed, if it is one it was shown."""
+    if answer is None or answer.followed is None:
+        return None
+    if not 1 <= answer.followed <= len(similar):
+        return None
+    return similar[answer.followed - 1]
 
 
 class SuggestionService:
@@ -148,9 +160,10 @@ class SuggestionService:
             picks.append(self._usual(vendor, row, categories) or _Pick())
 
         answers: Dict[int, RowClassification] = {}
+        similar: Dict[int, List[SimilarRow]] = {}
         if self.ai_client:
             open_rows = [i for i, pick in enumerate(picks) if not pick.has_category]
-            answers = await self._classify(
+            answers, similar = await self._classify(
                 user_id, rows, aliases, open_rows, matcher, categories, exclude
             )
 
@@ -170,20 +183,10 @@ class SuggestionService:
 
         vendor_ids = {cast(UUID, m.vendor.id) for m in matches if m.vendor}
         streaks = self._accepted_streaks(user_id, vendor_ids)
-        people: Dict[Tuple[UUID, Optional[UUID]], Optional[UUID]] = {}
         out = []
         for i, (row, match, pick) in enumerate(zip(rows, matches, picks)):
             vendor = match.vendor
-            person_id = (
-                self._last_person(
-                    user_id,
-                    cast(UUID, vendor.id),
-                    exclude[i] if exclude else None,
-                    people,
-                )
-                if vendor
-                else None
-            )
+            followed = _followed(answers.get(i), similar.get(i, []))
             offer = bool(
                 vendor
                 and not vendor.autopilot
@@ -209,35 +212,11 @@ class SuggestionService:
                         proposed_group=pick.proposed_group,
                     ),
                     section=self._section(vendor, pick),
-                    person_id=person_id,
+                    person_id=followed.person_id if followed else None,
                     offer_autopilot=offer,
                 )
             )
         return SuggestionsResponse(rows=out)
-
-    def _last_person(
-        self,
-        user_id: UUID,
-        vendor_id: UUID,
-        exclude: Optional[UUID],
-        cache: Dict[Tuple[UUID, Optional[UUID]], Optional[UUID]],
-    ) -> Optional[UUID]:
-        """Who the user's most recent saved transaction with this vendor is for.
-        `exclude`: a transaction not to count (a replay's own row)."""
-        key = (vendor_id, exclude)
-        if key not in cache:
-            query = self.db.query(Transaction.person_id).filter(
-                Transaction.user_id == user_id,
-                Transaction.vendor_id == vendor_id,
-                Transaction.is_deleted.isnot(True),
-            )
-            if exclude is not None:
-                query = query.filter(Transaction.id != exclude)
-            last = query.order_by(
-                Transaction.date.desc(), Transaction.created_at.desc()
-            ).first()
-            cache[key] = last[0] if last else None
-        return cache[key]
 
     @staticmethod
     def _usual(
@@ -264,11 +243,12 @@ class SuggestionService:
         matcher: VendorMatcher,
         categories: Dict[UUID, Category],
         exclude: Optional[Sequence[Optional[UUID]]],
-    ) -> Dict[int, RowClassification]:
-        """The AI's answer for each row in `indexes`, by row position."""
+    ) -> Tuple[Dict[int, RowClassification], Dict[int, List[SimilarRow]]]:
+        """The AI's answer for each row in `indexes`, and the similar saved
+        rows it was shown, by row position."""
         assert self.ai_client is not None
         if not indexes:
-            return {}
+            return {}, {}
         similar = await SimilarTransactions(
             self.db, self.ai_client, self.embedding_model, remember=self.remember
         ).find(
@@ -300,7 +280,7 @@ class SuggestionService:
             for answer in response.rows:
                 if 0 <= answer.index < len(batch):
                     answers[batch[answer.index]] = answer
-        return answers
+        return answers, {i: similar[n] for n, i in enumerate(indexes)}
 
     @staticmethod
     def _ai_line(
@@ -318,7 +298,9 @@ class SuggestionService:
             line["row_kind"] = row.kind
         if alias is not None:
             line["known_vendor"] = alias.name
-        line["similar_saved"] = [_similar_json(saved) for saved in similar]
+        line["similar_saved"] = [
+            _similar_json(n, saved) for n, saved in enumerate(similar, start=1)
+        ]
         return json.dumps(line, ensure_ascii=False)
 
     def _context(

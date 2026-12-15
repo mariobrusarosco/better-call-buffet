@@ -110,8 +110,7 @@ class SuggestionRowOut(BaseModel):
     vendor: VendorSuggestion
     category: CategorySuggestion
     section: Section
-    # Who the row is for: as on the vendor's most recent saved transaction. None
-    # is Me
+    # Who the row is for: copied from the saved row the AI followed. None is Me
     person_id: Optional[UUID] = None
     # Ask "Fill Uber automatically from now on?"
     offer_autopilot: bool = False

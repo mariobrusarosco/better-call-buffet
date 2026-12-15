@@ -80,5 +80,6 @@ def answer(category=None, confidence="high", vendor=None, **more):
         category=category,
         group=more.pop("group", None),
         confidence=confidence,
+        followed=more.pop("followed", None),
         reason=more.pop("reason", f"Reads as {category}"),
     )

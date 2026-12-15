@@ -42,6 +42,8 @@ class SimilarRow:
     vendor: Optional[str]
     ignored: bool
     date: Optional[datetime]
+    # Who the user saved it for; None is Me
+    person_id: Optional[UUID]
     # Cosine distance: 0 is the same text
     distance: float
 
@@ -155,6 +157,7 @@ class SimilarTransactions:
                 Transaction.movement_type,
                 Transaction.ignored,
                 Transaction.date,
+                Transaction.person_id,
                 Category.name,
                 Vendor.name,
                 distance.label("distance"),
@@ -182,9 +185,20 @@ class SimilarTransactions:
                 vendor=vendor,
                 ignored=bool(ignored),
                 date=when,
+                person_id=person,
                 distance=float(gap),
             )
-            for description, amount, movement, ignored, when, category, vendor, gap in (
-                query.order_by(distance).limit(k).all()
-            )
+            for (
+                description,
+                amount,
+                movement,
+                ignored,
+                when,
+                person,
+                category,
+                vendor,
+                gap,
+            ) in query.order_by(distance)
+            .limit(k)
+            .all()
         ]

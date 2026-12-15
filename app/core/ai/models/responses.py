@@ -159,6 +159,12 @@ class RowClassification(BaseModel):
     of the user's, or a new one for the user to approve)."""
 
     index: int = Field(description="Position of the row in the request")
+    followed: Optional[int] = Field(
+        description=(
+            'The "n" of the similar_saved row whose answer you follow, or null '
+            "when none is the same payee"
+        )
+    )
     vendor: Optional[str] = Field(
         description=(
             "Who the money went to or came from: one of the user's vendors "
