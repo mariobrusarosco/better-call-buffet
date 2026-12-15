@@ -3,19 +3,22 @@
 Keep this module for existing bank statement and credit card invoice parsing
 flows while newer AI client implementations evolve separately.
 """
-from typing import Dict, Any, List, Optional, Tuple, Union, cast
+
+from typing import Any, Dict, List, Optional, Tuple, Union, cast
+
 import structlog
 
 from .base import BaseAIProvider
-from .providers import OpenAIProvider, OllamaProvider
 from .models.requests import FinancialParsingRequest
 from .models.responses import (
     FinancialParsingResponse,
+    InstallmentMatches,
+    InstallmentMatchResponse,
     RowClassificationResponse,
     RowClassifications,
     TokenUsage,
 )
-
+from .providers import OllamaProvider, OpenAIProvider
 
 logger = structlog.get_logger(__name__)
 
@@ -31,75 +34,76 @@ class DeprecatedAIClient:
         self.provider_name = provider
         self.config = config
         self._provider = self._create_provider(provider, config)
-    
+
     def _create_provider(self, provider: str, config: Dict[str, Any]) -> BaseAIProvider:
-        providers = {
-            "openai": OpenAIProvider,
-            "ollama": OllamaProvider
-        }
-        
+        providers = {"openai": OpenAIProvider, "ollama": OllamaProvider}
+
         if provider not in providers:
-            raise ValueError(f"Unsupported AI provider: {provider}. Available: {list(providers.keys())}")
-        
+            raise ValueError(
+                f"Unsupported AI provider: {provider}. Available: {list(providers.keys())}"
+            )
+
         return providers[provider](config)
-    
+
     @classmethod
     def from_config(cls, ai_config: Dict[str, Any]) -> "DeprecatedAIClient":
         provider = ai_config.get("provider", "openai")
         return cls(provider, ai_config)
-    
+
     async def health_check(self) -> bool:
         """Check if AI provider is available and healthy"""
         try:
             return await self._provider.health_check()
         except Exception as e:
-            logger.error("AI health check failed", error=str(e), provider=self.provider_name)
+            logger.error(
+                "AI health check failed", error=str(e), provider=self.provider_name
+            )
             return False
-    
+
     # ============================================================================
     # SPECIALIZED AI OPERATIONS - NO SHARED LOGIC
     # ============================================================================
-    
+
     async def parse_bank_statement(
         self,
         text: str,
         language: str = "pt",
         model: Optional[str] = None,
-        temperature: float = 0.3
+        temperature: float = 0.3,
     ) -> FinancialParsingResponse:
         """
         Parse BANK ACCOUNT STATEMENT into structured data.
-        
+
         ONLY for bank statements - NOT for credit card invoices.
         """
-        
+
         request = FinancialParsingRequest(
             provider=self.provider_name,
             model=model or self.config.get("model"),
             temperature=temperature,
             text=text,
             document_type="statement",  # Hardcoded for bank statements
-            language=language
+            language=language,
         )
-        
+
         try:
             response = await self._provider.parse_bank_statement(request)
             return response
-            
+
         except Exception as e:
             logger.error(
                 "Bank statement parsing failed",
                 provider=self.provider_name,
                 model=request.model,
-                error=str(e)
+                error=str(e),
             )
             return FinancialParsingResponse(
                 provider=self.provider_name,
                 model=request.model,
                 success=False,
-                error=str(e)
+                error=str(e),
             )
-    
+
     async def parse_credit_card_invoice(
         self,
         text: str,
@@ -126,26 +130,25 @@ class DeprecatedAIClient:
             categories=categories or [],
             max_text_length=max_text_length,
         )
-        
+
         try:
             response = await self._provider.parse_credit_card_invoice(request)
             return response
-            
+
         except Exception as e:
             logger.error(
                 "Credit card invoice parsing failed",
                 provider=self.provider_name,
                 model=request.model,
-                error=str(e)
+                error=str(e),
             )
             return FinancialParsingResponse(
                 provider=self.provider_name,
                 model=request.model,
                 success=False,
-                error=str(e)
+                error=str(e),
             )
-    
-    
+
     async def classify_rows(
         self,
         rows: List[str],
@@ -188,7 +191,56 @@ class DeprecatedAIClient:
         except Exception as e:
             logger.error("Import classification failed", error=str(e))
             return RowClassificationResponse(
-                provider=self.provider_name, model=model_name, success=False, error=str(e)
+                provider=self.provider_name,
+                model=model_name,
+                success=False,
+                error=str(e),
+            )
+
+    async def match_installments(
+        self,
+        rows: List[str],
+        context: str,
+        model: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
+    ) -> InstallmentMatchResponse:
+        """The import rows that pay an installment, and the plan each pays.
+
+        `rows` are JSON rows; `context` lists the user's open installment plans.
+        """
+        from app.domains.classification.ai_prompts import get_installment_prompt
+
+        model_name = model or str(self.config.get("model") or "")
+        try:
+            answer, usage = await self._structured_rows(
+                get_installment_prompt(context),
+                rows,
+                InstallmentMatches,
+                model_name,
+                timeout=CLASSIFICATION_TIMEOUT,
+                reasoning_effort=reasoning_effort,
+            )
+            logger.info(
+                "Installments matched",
+                model=model_name,
+                rows=len(rows),
+                reasoning_effort=reasoning_effort,
+                **(usage.model_dump() if usage else {}),
+            )
+            return InstallmentMatchResponse(
+                provider=self.provider_name,
+                model=model_name,
+                success=True,
+                rows=cast(InstallmentMatches, answer).rows,
+                usage=usage,
+            )
+        except Exception as e:
+            logger.error("Installment matching failed", error=str(e))
+            return InstallmentMatchResponse(
+                provider=self.provider_name,
+                model=model_name,
+                success=False,
+                error=str(e),
             )
 
     async def embed(self, texts: List[str], model: str) -> List[List[float]]:
@@ -222,8 +274,4 @@ class DeprecatedAIClient:
 
     # Provider-specific methods
     def get_provider_info(self) -> Dict[str, Any]:
-        return {
-            "provider": self.provider_name,
-            "config": self.config
-        }
-    
+        return {"provider": self.provider_name, "config": self.config}

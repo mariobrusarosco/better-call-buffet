@@ -34,10 +34,23 @@ class InstallmentUpdate(BaseModel):
     status: Optional[InstallmentStatus] = None
 
 
+class InstallmentPayment(BaseModel):
+    """The transaction that paid an installment."""
+
+    id: UUID
+    description: str
+    date: datetime
+    amount: float
+
+    class Config:
+        from_attributes = True
+
+
 class InstallmentResponse(InstallmentBase):
     id: UUID
     plan_id: UUID
     transaction_id: Optional[UUID] = None
+    paid_by: Optional[InstallmentPayment] = None
     created_at: datetime
     updated_at: datetime
 

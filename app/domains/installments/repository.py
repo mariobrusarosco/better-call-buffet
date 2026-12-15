@@ -3,7 +3,7 @@ from typing import List, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy import and_, asc, desc
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.domains.installments.models import (
     Installment,
@@ -31,7 +31,9 @@ class InstallmentRepository:
             .options(
                 joinedload(InstallmentPlan.vendor),
                 joinedload(InstallmentPlan.credit_card),
-                joinedload(InstallmentPlan.installments),
+                joinedload(InstallmentPlan.installments).joinedload(
+                    Installment.transaction
+                ),
             )
             .filter(
                 and_(InstallmentPlan.id == plan_id, InstallmentPlan.user_id == user_id)
@@ -47,6 +49,10 @@ class InstallmentRepository:
             .options(
                 joinedload(InstallmentPlan.vendor),
                 joinedload(InstallmentPlan.credit_card),
+                # Each installment with the transaction that paid it, in two queries
+                selectinload(InstallmentPlan.installments).selectinload(
+                    Installment.transaction
+                ),
             )
             .filter(InstallmentPlan.user_id == user_id)
         )

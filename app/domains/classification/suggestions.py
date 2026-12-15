@@ -13,6 +13,9 @@ user approves), its confidence and why.
 The AI also says which similar saved row it followed; who the row is for is
 copied from that saved row.
 
+With `find_installments`, a second AI call finds the rows that pay an
+installment and the plan each pays (see installments.py).
+
 Code checks the answers and applies what the user set explicitly: a vendor's
 usual category ("Always for Uber") wins, and fills itself in on autopilot.
 Every row is treated the same: the user ignores what they don't want to count.
@@ -32,6 +35,7 @@ from app.domains.brokers.models import Broker
 from app.domains.categories.models import Category
 from app.domains.categories.repository import CategoryRepository
 from app.domains.categories.service import category_fits
+from app.domains.classification.installments import InstallmentFinder
 from app.domains.classification.models import ClassificationEvent
 from app.domains.classification.schemas import (
     CategorySuggestion,
@@ -121,8 +125,11 @@ class SuggestionService:
         ai_model: Optional[str] = None,
         embedding_model: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
+        find_installments: bool = False,
     ):
         self.db = db
+        # Also suggest which installment each row pays (a second AI call)
+        self.find_installments = find_installments
         self.ai_client = ai_client if ai_enabled else None
         # False: nothing is committed (new embeddings are rolled back)
         self.remember = remember
@@ -216,6 +223,15 @@ class SuggestionService:
                     offer_autopilot=offer,
                 )
             )
+        if self.ai_client and self.find_installments:
+            found = await InstallmentFinder(
+                self.db, self.ai_client, self.ai_model, self.reasoning_effort
+            ).find(user_id, request.import_ref, rows)
+            self.ai_calls += found.ai_calls
+            if found.usage:
+                self.usage = self.usage.plus(found.usage)
+            for i, suggestion in found.suggestions.items():
+                out[i].installment = suggestion
         return SuggestionsResponse(rows=out)
 
     @staticmethod

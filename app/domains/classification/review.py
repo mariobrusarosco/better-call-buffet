@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 
 from app.core.error_handlers import NotFoundError, ValidationError
 from app.domains.categories.repository import CategoryRepository
-from app.domains.classification.text import fold
 from app.domains.classification.models import ClassificationEvent
 from app.domains.classification.schemas import (
     CreatedVendor,
@@ -23,6 +22,9 @@ from app.domains.classification.schemas import (
     SaveReviewRequest,
     SaveReviewResponse,
 )
+from app.domains.classification.text import fold
+from app.domains.installments.models import Installment, InstallmentPlan
+from app.domains.installments.service import InstallmentService
 from app.domains.transactions.schemas import TransactionBulkIn, TransactionBulkRequest
 from app.domains.transactions.service import TransactionService
 from app.domains.vendors.models import Vendor, VendorAlias
@@ -46,6 +48,8 @@ class ReviewService:
     def save(self, request: SaveReviewRequest, user_id: UUID) -> SaveReviewResponse:
         vendors: Dict[UUID, Vendor] = {}
         created: List[Vendor] = []
+        # Before anything is written: a bad link would leave rows saved unlinked
+        self._check_installments(request, user_id)
         # Undone if no row is saved
         savepoint = self.db.begin_nested()
         vendor_ids = [
@@ -89,6 +93,13 @@ class ReviewService:
             return SaveReviewResponse(**result.model_dump(), created_vendors=[])
         self.db.commit()
 
+        installments = InstallmentService(self.db)
+        for row, saved in zip(request.rows, result.results):
+            if row.installment_id and saved.success and saved.transaction_id:
+                installments.link_transaction(
+                    row.installment_id, saved.transaction_id, user_id
+                )
+
         self._record(request, result.results, vendor_ids, user_id)
         return SaveReviewResponse(
             **result.model_dump(),
@@ -98,6 +109,29 @@ class ReviewService:
                 if self.db.get(Vendor, v.id) is not None
             ],
         )
+
+    def _check_installments(self, request: SaveReviewRequest, user_id: UUID) -> None:
+        """Each installment a row links is the user's, open, and only once."""
+        ids = [row.installment_id for row in request.rows if row.installment_id]
+        if not ids:
+            return
+        if len(set(ids)) != len(ids):
+            raise ValidationError(
+                message="Two rows pay the same installment",
+                error_code="INSTALLMENT_LINKED_TWICE",
+            )
+        installments = (
+            self.db.query(Installment)
+            .join(InstallmentPlan, InstallmentPlan.id == Installment.plan_id)
+            .filter(Installment.id.in_(ids), InstallmentPlan.user_id == user_id)
+            .all()
+        )
+        # Open: no payment linked, even if it was marked paid by hand
+        if len(installments) != len(ids) or any(i.paid_by for i in installments):
+            raise ValidationError(
+                message="An installment already has a payment",
+                error_code="INSTALLMENT_ALREADY_PAID",
+            )
 
     def _vendor(
         self, vendor_id: UUID, user_id: UUID, vendors: Dict[UUID, Vendor]

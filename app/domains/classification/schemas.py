@@ -1,4 +1,6 @@
 from datetime import date
+from datetime import date as date_type
+from datetime import datetime
 from typing import List, Literal, Optional
 from uuid import UUID
 
@@ -74,6 +76,8 @@ class SuggestionRowIn(BaseModel):
     movement_type: Literal["expense", "income", "transfer", "investment"] = "expense"
     # Invoice rows: "purchase", "payment", "fee", ...
     kind: Optional[str] = None
+    # When the row happened; a new installment plan is dated from it
+    date: Optional[date_type] = None
 
 
 class SuggestionsRequest(BaseModel):
@@ -105,6 +109,47 @@ class CategorySuggestion(BaseModel):
     proposed_group: Optional[str] = None
 
 
+class InstallmentSuggestion(BaseModel):
+    """The row pays installment `number` of `count`. "link": of the user's
+    plan, still pending. "new_plan": of a purchase with no plan yet, to create
+    with the row as that installment. Linked only when the user accepts."""
+
+    kind: Literal["link", "new_plan"]
+    number: int
+    count: int
+    reason: Optional[str] = None
+    plan_id: Optional[UUID] = None
+    plan_name: Optional[str] = None
+    installment_id: Optional[UUID] = None
+    # The plan to create: its installment `number` falls on the row's date
+    name: Optional[str] = None
+    amount: Optional[float] = None
+    start_date: Optional[date_type] = None
+    credit_card_id: Optional[UUID] = None
+
+
+class SavedInstallmentPayment(BaseModel):
+    """A saved transaction, as the user will recognize it."""
+
+    id: UUID
+    description: str
+    date: datetime
+    amount: float
+
+    model_config = {"from_attributes": True}
+
+
+class SavedInstallmentMatch(BaseModel):
+    """A saved transaction that looks like it paid an open installment."""
+
+    transaction: SavedInstallmentPayment
+    installment: InstallmentSuggestion
+
+
+class SavedInstallmentMatchesResponse(BaseModel):
+    matches: List[SavedInstallmentMatch]
+
+
 class SuggestionRowOut(BaseModel):
     key: str
     vendor: VendorSuggestion
@@ -114,6 +159,8 @@ class SuggestionRowOut(BaseModel):
     person_id: Optional[UUID] = None
     # Ask "Fill Uber automatically from now on?"
     offer_autopilot: bool = False
+    # Set when the row pays an installment
+    installment: Optional[InstallmentSuggestion] = None
 
 
 class SuggestionsResponse(BaseModel):
@@ -149,6 +196,8 @@ class ReviewRow(TransactionBulkIn):
     vendor: Optional[ReviewVendor] = None
     suggestion: Optional[SuggestionEcho] = None
     teach: Optional[Teach] = None
+    # A pending installment the user accepted: linked once the row is saved
+    installment_id: Optional[UUID] = None
 
 
 class SaveReviewRequest(BaseModel):

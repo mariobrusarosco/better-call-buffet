@@ -46,3 +46,29 @@ followed, if any.
 
 {context}
 """
+
+
+def get_installment_prompt(context: str) -> str:
+    return f"""You find installment payments in one credit card invoice or bank
+statement for a personal finance app. The user reviews every answer before
+anything is linked.
+
+Each numbered line is a JSON row: direction ("out" spent, "in" received),
+amount and description as the bank printed them, and the date when known.
+
+Some rows pay one installment of a purchase split in installments. Banks say so
+in the description: "Parcela 2/8", "PARC 02/08", "2 de 8", "02/08" at the end.
+Answer ONLY those rows and leave every other row out.
+
+For each installment row answer:
+- number and count: which installment it is and how many there are
+  ("Parcela 2/8": 2 and 8).
+- plan: the n of the user's plan below that is the same purchase: the same
+  store or product, the same number of installments, an amount close to the
+  plan's, on the same card when both say. null when no plan is.
+- name: only when plan is null, a short name for a new plan: the store, and
+  what was bought when the description says. null otherwise.
+- reason: one short sentence for the user.
+
+{context}
+"""

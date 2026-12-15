@@ -9,9 +9,13 @@ from app.core.ai.deprecated_client import DeprecatedAIClient
 from app.core.config import get_settings
 from app.core.dependencies import get_current_user_id, get_deprecated_ai_client
 from app.db.connection_and_session import get_db_session
+from app.domains.classification.installments import InstallmentFinder
 from app.domains.classification.review import ReviewService
 from app.domains.classification.schemas import (
     ImportKind,
+    SavedInstallmentMatch,
+    SavedInstallmentMatchesResponse,
+    SavedInstallmentPayment,
     SavedRowsResponse,
     SaveReviewRequest,
     SaveReviewResponse,
@@ -50,7 +54,8 @@ async def suggest(
     user_id: UUID = Depends(get_current_user_id),
     ai_client: DeprecatedAIClient = Depends(get_deprecated_ai_client),
 ):
-    """A vendor, a category and a review section for each import row."""
+    """A vendor, a category and a review section for each import row, and
+    the installment it pays, if any."""
     settings = get_settings()
     service = SuggestionService(
         db,
@@ -59,8 +64,37 @@ async def suggest(
         ai_model=settings.classification_ai_model,
         embedding_model=settings.classification_embedding_model,
         reasoning_effort=settings.classification_reasoning_effort,
+        find_installments=True,
     )
     return await service.suggest(data, user_id)
+
+
+@router.post("/installment-matches", response_model=SavedInstallmentMatchesResponse)
+async def installment_matches(
+    db: Session = Depends(get_db_session),
+    user_id: UUID = Depends(get_current_user_id),
+    ai_client: DeprecatedAIClient = Depends(get_deprecated_ai_client),
+):
+    """Saved transactions that look like they paid an open installment. Runs
+    the AI, so it is asked for, never loaded with a page."""
+    settings = get_settings()
+    if not settings.CLASSIFICATION_AI_ENABLED:
+        return SavedInstallmentMatchesResponse(matches=[])
+    matches, _ = await InstallmentFinder(
+        db,
+        ai_client,
+        settings.classification_ai_model,
+        settings.classification_reasoning_effort,
+    ).find_in_saved(user_id)
+    return SavedInstallmentMatchesResponse(
+        matches=[
+            SavedInstallmentMatch(
+                transaction=SavedInstallmentPayment.model_validate(transaction),
+                installment=suggestion,
+            )
+            for transaction, suggestion in matches
+        ]
+    )
 
 
 @router.post("/save-review", response_model=SaveReviewResponse)

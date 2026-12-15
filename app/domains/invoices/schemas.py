@@ -29,8 +29,6 @@ class InvoiceTransactionData(TransactionData):
     category: Optional[str] = None  # suggestion: a user tag name or a generic one
     category_key: Optional[str] = None  # stable id: "food", "transport", ...
     category_source: Optional[CategorySource] = None
-    installment_number: Optional[int] = Field(default=None, ge=1)
-    installment_total: Optional[int] = Field(default=None, ge=1)
     card_last4: Optional[str] = None
     invoice_row: Optional[int] = Field(default=None, ge=1)
     source_page: Optional[int] = Field(default=None, ge=1)

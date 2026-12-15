@@ -1,5 +1,6 @@
 from abc import ABC
 from typing import Any, Dict, List, Literal, Optional
+
 from pydantic import BaseModel, Field
 
 # Import transaction schema from transactions domain
@@ -195,6 +196,35 @@ class RowClassifications(BaseModel):
     rows: List[RowClassification]
 
 
+class InstallmentMatch(BaseModel):
+    """One import row that pays an installment, and the plan it pays."""
+
+    index: int = Field(description="Position of the row in the request")
+    number: int = Field(
+        description='Which installment the row is: the 2 in "Parcela 2/8"'
+    )
+    count: int = Field(
+        description='How many installments the purchase has: the 8 in "Parcela 2/8"'
+    )
+    plan: Optional[int] = Field(
+        description=(
+            'The "n" of the user\'s plan that is the same purchase, or null when '
+            "none is"
+        )
+    )
+    name: Optional[str] = Field(
+        description=(
+            "When plan is null: a short name for a new plan, the store and what "
+            "was bought when the description says. null otherwise"
+        )
+    )
+    reason: str = Field(description="One short sentence the user will read")
+
+
+class InstallmentMatches(BaseModel):
+    rows: List[InstallmentMatch]
+
+
 class TokenUsage(BaseModel):
     """Tokens one AI call used. Reasoning tokens are billed as output and are
     already counted in output_tokens; cached input is counted in input_tokens."""
@@ -215,5 +245,11 @@ class TokenUsage(BaseModel):
 
 class RowClassificationResponse(AIResponse):
     rows: List[RowClassification] = Field(default_factory=list)
+    # None: the provider doesn't report it
+    usage: Optional[TokenUsage] = None
+
+
+class InstallmentMatchResponse(AIResponse):
+    rows: List[InstallmentMatch] = Field(default_factory=list)
     # None: the provider doesn't report it
     usage: Optional[TokenUsage] = None

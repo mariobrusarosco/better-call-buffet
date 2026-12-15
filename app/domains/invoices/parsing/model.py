@@ -32,8 +32,6 @@ class InvoiceRow:
             category=self.row.category,
             category_key=self.row.category_key,
             category_source=self.row.category_source,
-            installment_number=self.row.installment_number,
-            installment_total=self.row.installment_total,
             card_last4=self.row.card_last4,
             invoice_row=number,
             source_page=self.page,

@@ -106,3 +106,11 @@ class Installment(Base):
     transaction = relationship(
         "Transaction", back_populates="installment", uselist=False
     )
+
+    @property
+    def paid_by(self):
+        """The transaction that paid this installment, unless it was deleted."""
+        transaction = self.transaction
+        if transaction is None or transaction.is_deleted:
+            return None
+        return transaction

@@ -10,6 +10,8 @@ import math
 import re
 
 from app.core.ai.models.responses import (
+    InstallmentMatch,
+    InstallmentMatchResponse,
     RowClassification,
     RowClassificationResponse,
     TokenUsage,
@@ -30,10 +32,14 @@ def embedding(text):
 
 
 class FakeAI:
-    def __init__(self, answers=None, fail=False):
+    def __init__(self, answers=None, fail=False, installments=None):
         # A word in the description -> RowClassification fields (no index)
         self.answers = answers or {}
         self.fail = fail
+        # A word in the description -> InstallmentMatch fields (no index)
+        self.installments = installments or {}
+        # What each match_installments call was sent: (rows, context)
+        self.installment_calls = []
         self.calls = []
         self.embedded = []
         # What was asked of each classify call: (model, reasoning_effort)
@@ -68,6 +74,25 @@ class FakeAI:
             provider="fake", model="fake-1", success=True, rows=answers, usage=usage
         )
 
+    async def match_installments(
+        self, rows, context, model=None, reasoning_effort=None
+    ):
+        self.installment_calls.append(([json.loads(row) for row in rows], context))
+        if self.fail:
+            return InstallmentMatchResponse(
+                provider="fake", model="fake-1", success=False, error="down"
+            )
+        matches = []
+        for i, row in enumerate(rows):
+            description = json.loads(row)["description"].lower()
+            for word, fields in self.installments.items():
+                if word in description:
+                    matches.append(InstallmentMatch(index=i, **fields))
+                    break
+        return InstallmentMatchResponse(
+            provider="fake", model="fake-1", success=True, rows=matches
+        )
+
     @property
     def sent(self):
         """Every row sent to classify, as the AI saw it."""
@@ -83,3 +108,7 @@ def answer(category=None, confidence="high", vendor=None, **more):
         followed=more.pop("followed", None),
         reason=more.pop("reason", f"Reads as {category}"),
     )
+
+
+def installment(number, count, plan=None, name=None, reason="Reads as an installment"):
+    return dict(number=number, count=count, plan=plan, name=name, reason=reason)
