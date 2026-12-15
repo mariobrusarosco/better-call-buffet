@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.core.config import Settings
 from app.core.dependencies import get_current_user_id, get_deprecated_ai_client
 from app.db.connection_and_session import get_db_session
-from app.domains.categories.models import Category
+from app.domains.categories.models import Category, Person
 from app.domains.classification.models import (
     ClassificationEvent,
     TransactionEmbedding,
@@ -443,10 +443,57 @@ def test_a_transfer_or_an_investment_keeps_the_category_it_is_given(api):
     groceries = category(api, "Groceries")
     response = save(
         api,
-        review_row(
-            api, row, category_id=str(groceries.id), movement_type="investment"
-        ),
+        review_row(api, row, category_id=str(groceries.id), movement_type="investment"),
     )
     assert response.json()["total_successful"] == 1, response.text
     saved_row = api.db.get(Transaction, response.json()["results"][0]["transaction_id"])
     assert saved_row.category_id == groceries.id
+
+
+def person(api, name):
+    someone = Person(user_id=api.world.user.id, name=name, normalized_name=name.lower())
+    api.db.add(someone)
+    api.db.flush()
+    return someone
+
+
+def test_a_row_is_for_whoever_the_vendors_last_saved_row_was_for(api):
+    mother = person(api, "Mother")
+    uber = Vendor(user_id=api.world.user.id, name="Uber")
+    api.db.add(uber)
+    api.db.flush()
+    saved(api, "Uber Trip", "20.00", vendor_id=uber.id, day=datetime(2026, 9, 1).date())
+    saved(
+        api,
+        "Uber Trip",
+        "20.00",
+        vendor_id=uber.id,
+        person_id=mother.id,
+        day=datetime(2026, 10, 1).date(),
+    )
+
+    [row] = suggest(api, ("Uber Trip", {}))
+    assert row["person_id"] == str(mother.id)
+
+    # The most recent wins: saved for Me now, so Me
+    saved(
+        api, "Uber Trip", "20.00", vendor_id=uber.id, day=datetime(2026, 11, 1).date()
+    )
+    api.ai.calls.clear()
+    [row] = suggest(api, ("Uber Trip Again", {}))
+    assert row["person_id"] is None
+
+
+def test_a_row_with_no_vendor_is_for_me(api):
+    [row] = suggest(api, ("xpto", {}))
+    assert row["vendor"]["id"] is None
+    assert row["person_id"] is None
+
+
+def test_saving_the_review_keeps_who_each_row_is_for(api):
+    mother = person(api, "Mother")
+    [row] = suggest(api, ("Uber Trip", {}))
+    response = save(api, review_row(api, row, person_id=str(mother.id)))
+    assert response.status_code == 200, response.text
+    transaction_id = response.json()["results"][0]["transaction_id"]
+    assert api.db.get(Transaction, transaction_id).person_id == mother.id

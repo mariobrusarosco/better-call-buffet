@@ -10,6 +10,9 @@ The AI decides, with the user's own data in front of it:
 It answers each row's vendor, category (one of the user's, or a new one the
 user approves), its confidence and why.
 
+Who a row is for is copied, by code, from the user's most recent saved
+transaction with the same vendor.
+
 Code checks the answers and applies what the user set explicitly: a vendor's
 usual category ("Always for Uber") wins, and fills itself in on autopilot.
 Every row is treated the same: the user ignores what they don't want to count.
@@ -45,6 +48,7 @@ from app.domains.classification.similar import SimilarRow, SimilarTransactions
 from app.domains.classification.text import fold
 from app.domains.classification.vendor_match import VendorMatch, VendorMatcher
 from app.domains.credit_cards.models import CreditCard
+from app.domains.transactions.models import Transaction
 from app.domains.vendors.models import Vendor
 
 # Accepted vendor-rule suggestions in a row before offering autopilot
@@ -166,9 +170,20 @@ class SuggestionService:
 
         vendor_ids = {cast(UUID, m.vendor.id) for m in matches if m.vendor}
         streaks = self._accepted_streaks(user_id, vendor_ids)
+        people: Dict[Tuple[UUID, Optional[UUID]], Optional[UUID]] = {}
         out = []
-        for row, match, pick in zip(rows, matches, picks):
+        for i, (row, match, pick) in enumerate(zip(rows, matches, picks)):
             vendor = match.vendor
+            person_id = (
+                self._last_person(
+                    user_id,
+                    cast(UUID, vendor.id),
+                    exclude[i] if exclude else None,
+                    people,
+                )
+                if vendor
+                else None
+            )
             offer = bool(
                 vendor
                 and not vendor.autopilot
@@ -194,10 +209,35 @@ class SuggestionService:
                         proposed_group=pick.proposed_group,
                     ),
                     section=self._section(vendor, pick),
+                    person_id=person_id,
                     offer_autopilot=offer,
                 )
             )
         return SuggestionsResponse(rows=out)
+
+    def _last_person(
+        self,
+        user_id: UUID,
+        vendor_id: UUID,
+        exclude: Optional[UUID],
+        cache: Dict[Tuple[UUID, Optional[UUID]], Optional[UUID]],
+    ) -> Optional[UUID]:
+        """Who the user's most recent saved transaction with this vendor is for.
+        `exclude`: a transaction not to count (a replay's own row)."""
+        key = (vendor_id, exclude)
+        if key not in cache:
+            query = self.db.query(Transaction.person_id).filter(
+                Transaction.user_id == user_id,
+                Transaction.vendor_id == vendor_id,
+                Transaction.is_deleted.isnot(True),
+            )
+            if exclude is not None:
+                query = query.filter(Transaction.id != exclude)
+            last = query.order_by(
+                Transaction.date.desc(), Transaction.created_at.desc()
+            ).first()
+            cache[key] = last[0] if last else None
+        return cache[key]
 
     @staticmethod
     def _usual(
