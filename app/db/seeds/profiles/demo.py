@@ -7,8 +7,16 @@ Every bank, merchant and amount is fictional. The year ends in the month of
   Platinum bill; Lumen Checking gets freelance income and pays the Lumen Gold
   bill. Bills and transfers to investments are ignored rows: they move the
   balance but stay out of spending, which already counts the card purchases.
+- Card purchases count in their invoice's month (competência), as the app
+  counts an invoice: Platinum closes on the 3rd and is due on the 10th, Gold
+  closes on the 28th and is due on the 5th of the next month. Each bill pays
+  the invoice due that month.
 - Categories are the starter set a new account picks, so the type mappings
   are there and imports get suggestions from the first upload.
+- Some spending is for Partner or Mother, and two purchases were refunded.
+- Budgets: limits set in the first month, a cap on Food, a raise mid-year
+  and limits for one month only (the July trip, December's gifts), so ended
+  months have a carry. Those months freeze the first time budgets are read.
 - Three investment accounts receive monthly contributions and get a
   month-end balance with some growth.
 - Subscriptions and installment plans have every payment due so far linked,
@@ -19,7 +27,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Dict, List
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from app.core.utils.date import add_months
 from app.db.seeds.base import (
@@ -43,6 +51,8 @@ STOCKS = "Northstar Stocks"
 RESERVE = "Emergency Reserve"
 PLATINUM = "Aurora Platinum"
 GOLD = "Lumen Gold"
+PARTNER = "Partner"
+MOTHER = "Mother"
 
 VENDORS = [
     "Brightwave Tech",
@@ -90,6 +100,7 @@ def build(ctx: SeedContext) -> None:
     for month in months:
         _account_movements(ctx, month, first_month=month == months[0])
     _investment_balances(ctx, months)
+    _budgets(ctx, months)
 
 
 def _reference_data(ctx: SeedContext, opened: date) -> None:
@@ -125,10 +136,12 @@ def _reference_data(ctx: SeedContext, opened: date) -> None:
         "Six months of expenses",
     )
 
-    ctx.card(PLATINUM, AURORA, "Visa", "4821", 10, Decimal("25000"))
-    ctx.card(GOLD, LUMEN, "Mastercard", "7390", 5, Decimal("12000"))
+    ctx.card(PLATINUM, AURORA, "Visa", "4821", 10, Decimal("25000"), closing_day=3)
+    ctx.card(GOLD, LUMEN, "Mastercard", "7390", 5, Decimal("12000"), closing_day=28)
 
     ctx.starter_categories()
+    ctx.person(PARTNER)
+    ctx.person(MOTHER)
     for name in VENDORS:
         ctx.vendor(name)
 
@@ -141,10 +154,8 @@ def _spread(ctx: SeedContext, month: date, count: int) -> List[date]:
 
 def _card_purchases(ctx: SeedContext, month: date) -> None:
     rng = ctx.rng
-    # Purchases of past invoices are paid; this month's invoice is still open.
-    is_paid = month < ctx.today.replace(day=1)
 
-    def buy(when, low, high, description, card, category, vendor):
+    def buy(when, low, high, description, card, category, vendor, person=None):
         ctx.transaction(
             when,
             money(rng.uniform(low, high)),
@@ -152,7 +163,9 @@ def _card_purchases(ctx: SeedContext, month: date) -> None:
             card=card,
             category=category,
             vendor=vendor,
-            is_paid=is_paid,
+            # Invoices due in an earlier month are paid
+            is_paid=ctx.invoice_paid(when, card),
+            person=person,
         )
 
     for when in _spread(ctx, month, rng.randint(6, 8)):
@@ -176,17 +189,37 @@ def _card_purchases(ctx: SeedContext, month: date) -> None:
     for when in _spread(ctx, month, 2):
         buy(when, 210, 320, "Fuel Point", PLATINUM, "Car", "Fuel Point")
     for when in _spread(ctx, month, rng.randint(1, 2)):
-        buy(when, 35, 180, "Vida Pharmacy", PLATINUM, "Pharmacy", "Vida Pharmacy")
+        buy(
+            when,
+            35,
+            180,
+            "Vida Pharmacy",
+            PLATINUM,
+            "Pharmacy",
+            "Vida Pharmacy",
+            MOTHER,
+        )
 
     for when in _spread(ctx, month, rng.randint(1, 2)):
         buy(when, 90, 260, "Happy Paws", GOLD, "Pets", "Happy Paws")
     for when in _spread(ctx, month, rng.randint(1, 2)):
         buy(when, 60, 480, "Northwind Store", GOLD, "Shopping", "Northwind Store")
     for when in _spread(ctx, month, rng.randint(1, 2)):
-        buy(when, 45, 120, "Cine Lux", GOLD, "Going out", "Cine Lux")
+        buy(
+            when,
+            45,
+            120,
+            "Cine Lux",
+            GOLD,
+            "Going out",
+            "Cine Lux",
+            rng.choice([None, PARTNER]),
+        )
 
     if month.month == 12:
-        for when in _spread(ctx, month, 4):
+        for when, person in zip(
+            _spread(ctx, month, 4), [PARTNER, MOTHER, None, PARTNER]
+        ):
             buy(
                 when,
                 150,
@@ -195,6 +228,7 @@ def _card_purchases(ctx: SeedContext, month: date) -> None:
                 GOLD,
                 "Gifts & donations",
                 "Northwind Store",
+                person,
             )
 
 
@@ -204,15 +238,16 @@ def _trips_and_one_offs(ctx: SeedContext, months: List[date]) -> None:
     def on(month_number: int, day: int) -> date:
         return day_of(by_number[month_number], day)
 
-    def spend(when, amount, description, card, category, vendor):
+    def spend(when, amount, description, card, category, vendor, movement=None):
         ctx.transaction(
             when,
             Decimal(amount),
             description,
+            movement or MovementType.EXPENSE,
             card=card,
             category=category,
             vendor=vendor,
-            is_paid=when < ctx.today.replace(day=1),
+            is_paid=ctx.invoice_paid(when, card),
         )
 
     spend(
@@ -256,6 +291,26 @@ def _trips_and_one_offs(ctx: SeedContext, months: List[date]) -> None:
             "Travel",
             "Taco Loco",
         )
+
+    # Refunds: income in an expense category lowers that category's spending
+    spend(
+        on(5, 20),
+        "189.90",
+        "Refund: returned jacket",
+        GOLD,
+        "Shopping",
+        "Northwind Store",
+        MovementType.INCOME,
+    )
+    spend(
+        on(9, 14),
+        "32.40",
+        "Refund: cancelled ride",
+        PLATINUM,
+        "Rides",
+        "Urban Ride",
+        MovementType.INCOME,
+    )
 
 
 def _subscriptions(ctx: SeedContext, first_month: date) -> None:
@@ -357,9 +412,13 @@ def _installment_plans(ctx: SeedContext, months: List[date]) -> None:
 
 
 def _card_total(ctx: SeedContext, card: str, month: date) -> Decimal:
-    """What the card's invoice for `month` adds up to."""
+    """What the card's invoice for `month` adds up to: purchases less refunds."""
+    signed = case(
+        (Transaction.movement_type == MovementType.INCOME.value, -Transaction.amount),
+        else_=Transaction.amount,
+    )
     total = ctx.db.scalar(
-        select(func.sum(Transaction.amount)).where(
+        select(func.sum(signed)).where(
             Transaction.credit_card_id == ctx.cards[card],
             Transaction.competence_month == month,
             Transaction.is_deleted.is_(False),
@@ -426,14 +485,14 @@ def _account_movements(ctx: SeedContext, month: date, first_month: bool) -> None
         vendor="AquaServ",
     )
 
-    # Card bills: last month's invoice, paid from the card's account. Before
-    # the first month there is no seeded invoice, so a typical one is used.
-    previous = add_months(month, -1)
+    # Card bills: the invoice due this month, paid from the card's account. The
+    # first month's invoice holds purchases from before the seeded year, so a
+    # typical amount is used.
     for card, account, due_day, typical in [
         (PLATINUM, AURORA, 10, Decimal("5600")),
         (GOLD, LUMEN, 5, Decimal("1100")),
     ]:
-        bill = typical if first_month else _card_total(ctx, card, previous)
+        bill = typical if first_month else _card_total(ctx, card, month)
         if bill > 0:
             ctx.transaction(
                 day_of(month, due_day),
@@ -524,6 +583,44 @@ def _investment_balances(ctx: SeedContext, months: List[date]) -> None:
             base = balances[account] + Decimal(contributed or 0)
             balances[account] = money(float(base) * (1 + growth))
             ctx.closing_balance(account, closing, balances[account])
+
+
+def _budgets(ctx: SeedContext, months: List[date]) -> None:
+    """Limits set early in the year, then adjusted as it went. They start in
+    the second month: the first month's invoices hold purchases from before
+    the seeded year, so it would show a leftover that never happened."""
+    first = months[1]
+    for category, amount in [
+        ("Rent", "4200"),
+        ("Bills", "650"),
+        ("Groceries", "2000"),
+        ("Restaurants", "900"),
+        ("Rides", "350"),
+        ("Car", "600"),
+        ("Pharmacy", "200"),
+        ("Gym", "120"),
+        ("Shopping", "400"),
+        ("Electronics", "1000"),
+        ("Subscriptions", "100"),
+        ("Going out", "150"),
+        ("Travel", "100"),
+        ("Education", "100"),
+        ("Pets", "300"),
+    ]:
+        ctx.budget(first, Decimal(amount), category=category)
+    # Food is capped as a whole, below what its categories add up to later on
+    ctx.budget(first, Decimal("3000"), group="Food")
+    by_number = {month.month: month for month in months}
+    # Eating out kept going over, so it was raised from July on
+    ctx.budget(by_number[7], Decimal("1100"), category="Restaurants")
+    # The July trip and December's gifts, for the month their invoices count
+    # in only
+    trip = ctx.competence(day_of(by_number[7], 18), PLATINUM)
+    ctx.budget(trip, Decimal("4500"), category="Travel", scope="only_month")
+    gifts = ctx.competence(day_of(by_number[12], 10), GOLD)
+    ctx.budget(gifts, Decimal("1500"), category="Gifts & donations", scope="only_month")
+    # The sofa's installments, from when it was bought
+    ctx.budget(months[8], Decimal("900"), category="Home upkeep")
 
 
 PROFILE = Profile(
