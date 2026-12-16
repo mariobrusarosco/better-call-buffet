@@ -56,6 +56,8 @@ class InstallmentService:
         if plan_data.credit_card_id:
             self._ensure_credit_card_owned(plan_data.credit_card_id, user_id)
 
+        self._check_category(plan_data.category_id, user_id)
+
         # 2. Create the Plan record
         plan = InstallmentPlan(
             user_id=user_id,
@@ -68,6 +70,7 @@ class InstallmentService:
             status=InstallmentPlanStatus.active,
             vendor_id=plan_data.vendor_id,
             credit_card_id=plan_data.credit_card_id,
+            category_id=plan_data.category_id,
         )
 
         created_plan = self.repository.create_plan(plan)
@@ -165,11 +168,26 @@ class InstallmentService:
         if update_data.get("credit_card_id"):
             self._ensure_credit_card_owned(update_data["credit_card_id"], user_id)
 
+        if update_data.get("category_id"):
+            self._check_category(update_data["category_id"], user_id)
+
         for key, value in update_data.items():
             setattr(plan, key, value)
 
         self.repository.update_plan(plan)
         return self.get_plan(plan_id, user_id)
+
+    def _check_category(self, category_id: UUID, user_id: UUID) -> None:
+        """The user's own expense category: installments are spending."""
+        # Local import: the categories service reaches the budgets domain
+        from app.domains.categories.service import CategoryService
+
+        category = CategoryService(self.db).get_category(category_id, user_id)
+        if category.kind != "expense":
+            raise ValidationError(
+                message="A plan's installments count in an expense category",
+                error_code="PLAN_CATEGORY_EXPENSE_ONLY",
+            )
 
     def _ensure_credit_card_owned(self, credit_card_id: UUID, user_id: UUID) -> None:
         # The lookup returns None (it doesn't raise) for a card that is missing

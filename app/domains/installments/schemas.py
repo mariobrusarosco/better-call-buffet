@@ -71,12 +71,17 @@ class InstallmentPlanBase(BaseModel):
     first_competence_month: Optional[date] = None
     vendor_id: Optional[UUID] = None
     credit_card_id: Optional[UUID] = None
+    # The expense category its installments count in; empty on plans saved
+    # before plans had one
+    category_id: Optional[UUID] = None
     status: InstallmentPlanStatus = InstallmentPlanStatus.active
 
 
 class InstallmentPlanCreate(InstallmentPlanBase):
-    # A new plan always says which month its first installment counts in
+    # A new plan always says which month its first installment counts in,
+    # and which category its installments count in
     first_competence_month: date
+    category_id: UUID
 
     @field_validator("first_competence_month")
     @classmethod
@@ -92,6 +97,7 @@ class InstallmentPlanUpdate(BaseModel):
     single installment with PATCH /installments/{installment_id} instead.
 
     `description`, `vendor_id` and `credit_card_id` accept null to clear them.
+    `category_id` can change, not be cleared.
     """
 
     name: Optional[str] = Field(default=None, min_length=1)
@@ -99,6 +105,14 @@ class InstallmentPlanUpdate(BaseModel):
     status: Optional[InstallmentPlanStatus] = None
     vendor_id: Optional[UUID] = None
     credit_card_id: Optional[UUID] = None
+    category_id: Optional[UUID] = None
+
+    @field_validator("category_id")
+    @classmethod
+    def validate_category(cls, value: Optional[UUID]) -> UUID:
+        if value is None:
+            raise ValueError("category_id cannot be cleared")
+        return value
 
     @field_validator("name")
     @classmethod

@@ -3,6 +3,7 @@ and the link is made only when the user saves the row with it."""
 
 from datetime import date
 
+from app.domains.categories.models import Category
 from app.domains.credit_cards.models import CreditCard
 from app.domains.installments.models import Installment, InstallmentStatus
 from app.domains.installments.schemas import InstallmentPlanCreate
@@ -20,6 +21,14 @@ KARSTEN = "Karsten - Parcela 4/10"
 def nike_plan(api, linked=(), marked=()):
     """Nike - Shoe, 8 x 125.06 from Oct 24, 2026. `linked` are paid by a
     transaction; `marked` are only marked paid, with no payment."""
+    clothes = Category(
+        user_id=api.world.user.id,
+        name="Shoes plan",
+        normalized_name="shoes plan",
+        kind="expense",
+    )
+    api.db.add(clothes)
+    api.db.flush()
     plan = InstallmentService(api.db).create_plan(
         InstallmentPlanCreate(
             name="Nike - Shoe",
@@ -27,6 +36,7 @@ def nike_plan(api, linked=(), marked=()):
             installment_count=8,
             start_date=date(2026, 10, 24),
             first_competence_month=date(2026, 10, 1),
+            category_id=clothes.id,
         ),
         api.world.user.id,
     )

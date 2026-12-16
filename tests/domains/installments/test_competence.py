@@ -63,6 +63,7 @@ def test_the_first_month_is_kept_as_the_first_of_the_month():
         installment_count=4,
         start_date="2026-10-24",
         first_competence_month="2026-11-17",
+        category_id=uuid4(),
     )
 
     assert created.first_competence_month == date(2026, 11, 1)

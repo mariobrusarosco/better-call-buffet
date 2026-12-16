@@ -58,6 +58,21 @@ class BudgetCarryMonth(BaseModel):
     result: Optional[Decimal] = None
 
 
+class BudgetCommittedCategory(BaseModel):
+    """Installments still pending in the month, for one plan category."""
+
+    category_id: Optional[UUID] = None  # None: plans with no category
+    amount: Decimal
+
+
+class BudgetCommitted(BaseModel):
+    """What the month already owes, beyond what it spent."""
+
+    installments: List[BudgetCommittedCategory]
+    subscriptions: Decimal
+    total: Decimal
+
+
 class BudgetMonthResponse(BaseModel):
     month: str  # YYYY-MM
     status: T_MonthStatus
@@ -74,3 +89,6 @@ class BudgetMonthResponse(BaseModel):
     carry: Optional[Decimal] = None
     carry_months: List[BudgetCarryMonth]
     months_without_limits: List[str]
+    # Installments and subscription charges still to come; None for a month
+    # that ended
+    committed: Optional[BudgetCommitted] = None

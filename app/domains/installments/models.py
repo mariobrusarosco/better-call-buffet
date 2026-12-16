@@ -37,6 +37,7 @@ class InstallmentPlan(Base):
         Index("ix_installment_plans_user_id", "user_id"),
         Index("ix_installment_plans_credit_card_id", "credit_card_id"),
         Index("ix_installment_plans_vendor_id", "vendor_id"),
+        Index("ix_installment_plans_category_id", "category_id"),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
@@ -61,6 +62,13 @@ class InstallmentPlan(Base):
     vendor_id = Column(UUID(as_uuid=True), ForeignKey("vendors.id"), nullable=True)
     credit_card_id = Column(
         UUID(as_uuid=True), ForeignKey("credit_cards.id"), nullable=True
+    )
+    # The expense category its installments count in, for budgets. Empty on
+    # plans saved before plans had one, or once their category is deleted.
+    category_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("categories.id", ondelete="SET NULL"),
+        nullable=True,
     )
 
     # Timestamps

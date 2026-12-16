@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.error_handlers import ValidationError
-from app.domains.budgets import freezing
+from app.domains.budgets import freezing, projection
 from app.domains.budgets.models import Budget
 from app.domains.budgets.repository import BudgetRepository
 from app.domains.budgets.rules import (
@@ -18,6 +18,8 @@ from app.domains.budgets.rules import (
 )
 from app.domains.budgets.schemas import (
     BudgetCarryMonth,
+    BudgetCommitted,
+    BudgetCommittedCategory,
     BudgetLimitPayload,
     BudgetLimitResponse,
     BudgetMonthResponse,
@@ -111,6 +113,21 @@ class BudgetService:
             carry=carry,
             carry_months=carry_months,
             months_without_limits=without_limits,
+            committed=self._committed(user_id, target_month),
+        )
+
+    def _committed(self, user_id: UUID, month: date) -> Optional[BudgetCommitted]:
+        if month < freezing.current_month():
+            return None
+        owed = projection.committed(self.db, user_id, month)
+        installments = [
+            BudgetCommittedCategory(category_id=category_id, amount=amount)
+            for category_id, amount in owed.installments.items()
+        ]
+        return BudgetCommitted(
+            installments=installments,
+            subscriptions=owed.subscriptions,
+            total=sum((item.amount for item in installments), owed.subscriptions),
         )
 
     def set_limit(

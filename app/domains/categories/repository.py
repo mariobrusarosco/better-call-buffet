@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.domains.categories.models import Category, CategoryGroup, Person
+from app.domains.installments.models import InstallmentPlan
 from app.domains.transactions.models import Transaction
 
 
@@ -49,6 +50,10 @@ class CategoryRepository:
         self.db.query(Transaction).filter(
             Transaction.user_id == user_id, Transaction.category_id == from_id
         ).update({Transaction.category_id: to_id}, synchronize_session=False)
+        # Installment plans follow their transactions
+        self.db.query(InstallmentPlan).filter(
+            InstallmentPlan.user_id == user_id, InstallmentPlan.category_id == from_id
+        ).update({InstallmentPlan.category_id: to_id}, synchronize_session=False)
 
     # ---- groups ----
 

@@ -14,34 +14,8 @@ from app.domains.budgets.service import BudgetService
 from app.domains.categories.schemas import CategoryCreate, CategoryUpdate, GroupCreate
 from app.domains.categories.service import CategoryService
 from app.main import app
-from tests.domains.sample_world import close_session, make_world, open_session
-
-NOV, DEC, JAN = date(2026, 11, 1), date(2026, 12, 1), date(2027, 1, 1)
-
-
-@pytest.fixture
-def db():
-    connection, outer, session = open_session()
-    try:
-        yield session
-    finally:
-        close_session(connection, outer, session)
-
-
-@pytest.fixture
-def world(db):
-    return make_world(db, "budgets-integration@example.test")
-
-
-@pytest.fixture
-def today(monkeypatch):
-    """Sets which month is open; every month before it has ended."""
-
-    def set_month(month):
-        monkeypatch.setattr("app.domains.budgets.freezing.current_month", lambda: month)
-
-    set_month(DEC)
-    return set_month
+from tests.domains.budgets.conftest import DEC, JAN, NOV
+from tests.domains.sample_world import make_world
 
 
 def category(db, world, name, kind="expense", group=None):

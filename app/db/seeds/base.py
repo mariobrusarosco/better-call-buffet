@@ -382,6 +382,7 @@ class SeedContext:
                 first_competence_month=self.competence(start, card),
                 credit_card_id=self.cards[card],
                 vendor_id=self.vendors[vendor],
+                category_id=cast(UUID, self._category(category)),
             ),
             self.user_id,
         )
