@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.error_handlers import NotFoundError, ValidationError
+from app.domains.budgets.freezing import freeze_ended_months, release
 from app.domains.categories.models import Category, CategoryGroup, Person
 from app.domains.categories.repository import CategoryRepository, normalize_name
 from app.domains.categories.schemas import (
@@ -70,6 +71,8 @@ class CategoryService:
         return category
 
     def create_category(self, data: CategoryCreate, user_id: UUID) -> Category:
+        # Ended budget months keep the tree they had
+        freeze_ended_months(self.db, user_id)
         self._check_category_name(user_id, data.name)
         if data.group_id:
             self._check_group_for(data.group_id, data.kind, user_id)
@@ -88,6 +91,7 @@ class CategoryService:
         self, category_id: UUID, data: CategoryUpdate, user_id: UUID
     ) -> Category:
         category = self.get_category(category_id, user_id)
+        freeze_ended_months(self.db, user_id)
         changes = data.model_dump(exclude_unset=True)
         if changes.get("name"):
             self._check_category_name(user_id, changes["name"], category.id)
@@ -121,6 +125,8 @@ class CategoryService:
                     message="Transactions can only move to a category of the same kind",
                     error_code="CATEGORY_KIND_MISMATCH",
                 )
+        # Its limits go back to the total; ended months keep them
+        release(self.db, user_id, str(category.name), category_id=category.id)
         self.repository.move_category_transactions(user_id, category.id, move_to)
         self.db.delete(category)
         self.db.commit()
@@ -151,6 +157,8 @@ class CategoryService:
         return group
 
     def create_group(self, data: GroupCreate, user_id: UUID) -> CategoryGroup:
+        # Ended budget months keep the tree they had
+        freeze_ended_months(self.db, user_id)
         self._check_group_name(user_id, data.name)
         group = CategoryGroup(
             user_id=user_id,
@@ -170,6 +178,7 @@ class CategoryService:
         self, group_id: UUID, data: GroupUpdate, user_id: UUID
     ) -> CategoryGroup:
         group = self.get_group(group_id, user_id)
+        freeze_ended_months(self.db, user_id)
         changes = data.model_dump(exclude_unset=True)
         if changes.get("name"):
             self._check_group_name(user_id, changes["name"], group.id)
@@ -189,6 +198,8 @@ class CategoryService:
         """Delete a group. Its categories leave the group, and the groups
         inside it move up to its parent."""
         group = self.get_group(group_id, user_id)
+        # Its limits go back to the total; ended months keep them
+        release(self.db, user_id, str(group.name), group_id=group.id)
         self.repository.reparent_child_groups(group.id, group.parent_id)
         self.db.delete(group)
         self.db.commit()
