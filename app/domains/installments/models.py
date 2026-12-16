@@ -48,6 +48,9 @@ class InstallmentPlan(Base):
     total_amount = Column(DECIMAL(15, 2), nullable=False)
     installment_count = Column(Integer, nullable=False)
     start_date = Column(Date, nullable=False)  # Date of the purchase
+    # The month installment 1 counts in (competência); each next one counts a
+    # month later. Empty on plans saved before months were kept.
+    first_competence_month = Column(Date, nullable=True)
     status = Column(
         Enum(InstallmentPlanStatus),
         default=InstallmentPlanStatus.active,
@@ -91,6 +94,9 @@ class Installment(Base):
     number = Column(Integer, nullable=False)  # e.g. 1, 2, 3...
     amount = Column(DECIMAL(15, 2), nullable=False)
     due_date = Column(Date, nullable=False)
+    # The month it counts in (competência). Empty on plans saved before
+    # months were kept.
+    competence_month = Column(Date, nullable=True)
     status = Column(
         Enum(InstallmentStatus), default=InstallmentStatus.pending, nullable=False
     )

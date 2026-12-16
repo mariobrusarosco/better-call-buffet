@@ -50,6 +50,9 @@ class Subscription(Base):
         Enum(BillingCycle), nullable=False, default=BillingCycle.monthly
     )
     next_due_date = Column(Date, nullable=False)
+    # The month the next charge counts in (competência). Empty on
+    # subscriptions saved before months were kept.
+    next_competence_month = Column(Date, nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
 
     # Foreign Keys

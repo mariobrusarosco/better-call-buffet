@@ -66,7 +66,7 @@ def world(db_session):
                 description=description,
                 amount=100,
                 date=when,
-                competence_month=competence,
+                competence_month=competence or when.date().replace(day=1),
                 movement_type=movement_type,
                 **extra,
             )

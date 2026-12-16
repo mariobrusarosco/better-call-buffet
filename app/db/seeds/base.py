@@ -253,6 +253,8 @@ class SeedContext:
                 ignored=ignored,
                 category_id=self._category(category),
                 vendor_id=self.vendors[vendor] if vendor else None,
+                # Sample data counts in its own date's month, card purchases too.
+                competence_month=when.replace(day=1),
             ),
             self.user_id,
         )
@@ -286,6 +288,8 @@ class SeedContext:
                 amount=float(amount),
                 billing_cycle=cycle,
                 next_due_date=first_due,
+                # Like the seed's transactions, each charge counts in its own month
+                next_competence_month=first_due.replace(day=1),
                 vendor_id=self.vendors[vendor],
                 account_id=self.accounts[account] if account else None,
                 credit_card_id=self.cards[card] if card else None,
@@ -331,6 +335,8 @@ class SeedContext:
                 total_amount=float(total),
                 installment_count=count,
                 start_date=start,
+                # Like the seed's transactions, installment 1 counts in its own month
+                first_competence_month=start.replace(day=1),
                 credit_card_id=self.cards[card],
                 vendor_id=self.vendors[vendor],
             ),

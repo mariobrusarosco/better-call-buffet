@@ -90,6 +90,7 @@ def saved(db, world, description, amount, category_name=None, **fields):
         broker_id=world.broker.id,
         account_id=world.account.id,
         date=datetime(2026, 10, 2),
+        competence_month=date(2026, 10, 1),
         amount=Decimal(amount),
         description=description,
         movement_type="expense",

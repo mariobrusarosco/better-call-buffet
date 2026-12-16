@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import List, Optional
+from typing import List, Optional, cast
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -64,6 +64,7 @@ class InstallmentService:
             total_amount=plan_data.total_amount,
             installment_count=plan_data.installment_count,
             start_date=plan_data.start_date,
+            first_competence_month=plan_data.first_competence_month,
             status=InstallmentPlanStatus.active,
             vendor_id=plan_data.vendor_id,
             credit_card_id=plan_data.credit_card_id,
@@ -102,12 +103,16 @@ class InstallmentService:
             # Date rollover logic: Each installment is 1 month after the previous
             # Starting from the purchase month (Installment 1 is usually in the month of purchase)
             due_date = add_months(plan.start_date, i - 1)
+            # Each installment counts a month after the one before it
+            first_month = cast(Optional[date], plan.first_competence_month)
+            competence_month = add_months(first_month, i - 1) if first_month else None
 
             installment = Installment(
                 plan_id=plan.id,
                 number=i,
                 amount=installment_amount,
                 due_date=due_date,
+                competence_month=competence_month,
                 status=InstallmentStatus.pending,
             )
             installments.append(installment)

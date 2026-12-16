@@ -13,6 +13,7 @@ saved.
 
 import json
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Set, Tuple, cast
 from uuid import UUID
@@ -80,6 +81,7 @@ class InstallmentFinder:
             return InstallmentResult({})
         plans = self._open_plans(user_id)
         card_id = self._import_card(user_id, import_ref)
+        import_month = self._import_month(user_id, import_ref)
         response = await self.ai_client.match_installments(
             [self._ai_line(row) for row in rows],
             self._context(user_id, plans, card_id),
@@ -95,7 +97,7 @@ class InstallmentFinder:
             if not 0 <= answer.index < len(rows) or answer.index in suggestions:
                 continue
             suggestion = self._check(
-                answer, rows[answer.index], plans, card_id, claimed
+                answer, rows[answer.index], plans, card_id, claimed, import_month
             )
             if suggestion is not None:
                 suggestions[answer.index] = suggestion
@@ -177,6 +179,18 @@ class InstallmentFinder:
         )
         return cast(UUID, invoice[0]) if invoice else None
 
+    def _import_month(self, user_id: UUID, import_ref: ImportRef) -> Optional[date]:
+        """The month an invoice import counts in; statements have none (each
+        row counts in its own date's month)."""
+        if import_ref.kind != "invoice" or import_ref.id is None:
+            return None
+        invoice = (
+            self.db.query(Invoice.competence_month)
+            .filter(Invoice.id == import_ref.id, Invoice.user_id == user_id)
+            .first()
+        )
+        return cast(date, invoice[0]) if invoice else None
+
     @staticmethod
     def _ai_line(row: SuggestionRowIn) -> str:
         line: Dict[str, Any] = {
@@ -227,6 +241,7 @@ class InstallmentFinder:
         plans: List[_OpenPlan],
         card_id: Optional[UUID],
         claimed: Set[UUID],
+        import_month: Optional[date] = None,
     ) -> Optional[InstallmentSuggestion]:
         """The AI's answer as a suggestion, or None when it doesn't hold."""
         number, count = answer.number, answer.count
@@ -268,5 +283,8 @@ class InstallmentFinder:
             name=name,
             amount=round(abs(row.amount), 2),
             start_date=add_months(row.date, 1 - number),
+            first_competence_month=add_months(
+                import_month or row.date.replace(day=1), 1 - number
+            ),
             credit_card_id=card_id,
         )

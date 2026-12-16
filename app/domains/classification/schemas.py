@@ -125,6 +125,9 @@ class InstallmentSuggestion(BaseModel):
     name: Optional[str] = None
     amount: Optional[float] = None
     start_date: Optional[date_type] = None
+    # The month installment 1 counts in: the import's month, `number - 1`
+    # months back
+    first_competence_month: Optional[date_type] = None
     credit_card_id: Optional[UUID] = None
 
 

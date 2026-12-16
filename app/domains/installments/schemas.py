@@ -23,6 +23,8 @@ class InstallmentBase(BaseModel):
     number: int
     amount: float
     due_date: date
+    # The month it counts in; empty on plans saved before months were kept
+    competence_month: Optional[date] = None
     status: InstallmentStatus = InstallmentStatus.pending
 
 
@@ -64,13 +66,22 @@ class InstallmentPlanBase(BaseModel):
     total_amount: float
     installment_count: int = Field(gt=0)
     start_date: date
+    # The month installment 1 counts in; empty on plans saved before months
+    # were kept
+    first_competence_month: Optional[date] = None
     vendor_id: Optional[UUID] = None
     credit_card_id: Optional[UUID] = None
     status: InstallmentPlanStatus = InstallmentPlanStatus.active
 
 
 class InstallmentPlanCreate(InstallmentPlanBase):
-    pass
+    # A new plan always says which month its first installment counts in
+    first_competence_month: date
+
+    @field_validator("first_competence_month")
+    @classmethod
+    def first_day_of_month(cls, value: date) -> date:
+        return value.replace(day=1)
 
 
 class InstallmentPlanUpdate(BaseModel):

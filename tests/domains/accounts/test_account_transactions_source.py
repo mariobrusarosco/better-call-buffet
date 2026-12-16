@@ -76,6 +76,7 @@ def world(db_session):
                 account_id=None if card else account.id,
                 credit_card_id=cards[card].id if card else None,
                 date=datetime(2026, 10, 15),
+                competence_month=datetime(2026, 10, 1).date(),
                 amount=100,
                 description=description,
                 movement_type="expense",

@@ -26,6 +26,7 @@ def nike_plan(api, linked=(), marked=()):
             total_amount=1000.48,
             installment_count=8,
             start_date=date(2026, 10, 24),
+            first_competence_month=date(2026, 10, 1),
         ),
         api.world.user.id,
     )
@@ -62,6 +63,7 @@ def test_a_row_paying_a_pending_installment_suggests_linking_it(api):
         "name": None,
         "amount": None,
         "start_date": None,
+        "first_competence_month": None,
         "credit_card_id": None,
     }
     assert uber["installment"] is None
@@ -136,6 +138,9 @@ def test_an_installment_with_no_plan_suggests_creating_one(api):
         "amount": 353.79,
         # Installment 4 falls on the row's date
         "start_date": "2026-09-05",
+        # A statement row counts in its date's month: installment 1, three
+        # months before
+        "first_competence_month": "2026-09-01",
         "credit_card_id": None,
     }
     [(_, context)] = api.ai.installment_calls
@@ -241,6 +246,31 @@ def imported_invoice(api):
     return InvoiceService(api.db).create_invoice(
         InvoiceIn(credit_card_id=card.id, raw_invoice=raw), api.world.user.id
     )
+
+
+def test_a_new_plan_from_an_invoice_counts_from_the_invoices_month(api):
+    """The invoice counts in November (its due date's month); installment 4 of
+    10 is in it, so installment 1 counts in August, whatever the row's date."""
+    invoice = imported_invoice(api)
+    api.ai.installments = {"karsten": installment(4, 10, name="Karsten - Mattress")}
+    body = {
+        "import": {"kind": "invoice", "id": str(invoice.id)},
+        "rows": [
+            {
+                "key": "0",
+                "description": KARSTEN,
+                "amount": 353.79,
+                "date": "2026-10-30",
+            }
+        ],
+    }
+
+    response = api.client.post("/api/v1/classification/suggestions", json=body)
+
+    assert response.status_code == 200, response.text
+    [karsten] = response.json()["rows"]
+    assert karsten["installment"]["start_date"] == "2026-07-30"
+    assert karsten["installment"]["first_competence_month"] == "2026-08-01"
 
 
 def test_saved_transactions_are_matched_to_open_installments(api):
