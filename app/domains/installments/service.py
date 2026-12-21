@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import List, Optional
+from typing import List, Optional, cast
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -138,9 +138,15 @@ class InstallmentService:
 
         update_data = data.model_dump(exclude_unset=True)
         for key, value in update_data.items():
-            setattr(installment, key, value)
+            if key == "status" and value is not None:
+                setattr(installment, key, InstallmentStatus(value.value))
+            else:
+                setattr(installment, key, value)
 
-        return self.repository.update_installment(installment)
+        updated = self.repository.update_installment(installment)
+        if "status" in update_data:
+            self._sync_plan_status(cast(UUID, updated.plan_id), user_id)
+        return updated
 
     def update_plan(
         self, plan_id: UUID, data: InstallmentPlanUpdate, user_id: UUID
@@ -246,7 +252,31 @@ class InstallmentService:
         installment.transaction_id = transaction_id
         installment.amount = transaction.amount  # Sync with reality
 
-        return self.repository.update_installment(installment)
+        updated = self.repository.update_installment(installment)
+        self._sync_plan_status(cast(UUID, updated.plan_id), user_id)
+        return updated
+
+    def _sync_plan_status(self, plan_id: UUID, user_id: UUID) -> None:
+        """Keep a plan's status aligned with whether all its installments are linked."""
+        plan = self.repository.get_plan_by_id(plan_id, user_id)
+        if not plan or plan.status == InstallmentPlanStatus.cancelled:
+            return
+
+        installments = self.repository.get_installments_by_plan_id(plan_id)
+        if not installments:
+            return
+
+        all_linked = all(
+            item.status == InstallmentStatus.linked for item in installments
+        )
+        target_status = (
+            InstallmentPlanStatus.finished
+            if all_linked
+            else InstallmentPlanStatus.active
+        )
+        if plan.status != target_status:
+            setattr(plan, "status", target_status)
+            self.repository.update_plan(plan)
 
     def get_upcoming_installments(
         self, user_id: UUID, start_date: date, end_date: date

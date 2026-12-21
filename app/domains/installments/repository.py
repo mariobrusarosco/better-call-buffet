@@ -59,7 +59,10 @@ class InstallmentRepository:
 
         if filters:
             if filters.status:
-                query = query.filter(InstallmentPlan.status == filters.status)
+                query = query.filter(
+                    InstallmentPlan.status
+                    == InstallmentPlanStatus(filters.status.value)
+                )
             if filters.vendor_id:
                 query = query.filter(InstallmentPlan.vendor_id == filters.vendor_id)
             if filters.credit_card_id:
