@@ -492,6 +492,7 @@ class DataTransferRepository:
         installment_id: Optional[UUID] = None,
         is_paid: bool = True,
         ignored: bool = False,
+        competence_month: Optional[date] = None,
     ) -> Transaction:
         """
         Create a new transaction.
@@ -512,6 +513,7 @@ class DataTransferRepository:
             installment_id: Optional installment ID
             is_paid: Payment status
             ignored: Whether transaction is ignored
+            competence_month: The month it counts in; its date's month if None
 
         Returns:
             Transaction instance
@@ -558,6 +560,8 @@ class DataTransferRepository:
             is_paid=is_paid,
             is_deleted=False,
             ignored=ignored,
+            competence_month=competence_month
+            or (date.date() if isinstance(date, datetime) else date).replace(day=1),
             balance_impact=None,  # Currently unused field, set to NULL
         )
         self.db.add(transaction)

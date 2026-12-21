@@ -254,10 +254,17 @@ class TransactionService:
         if not data.get("invoice_id"):
             if data.get("invoice_row"):
                 raise ValidationError(message="invoice_row requires invoice_id")
-            data["competence_month"] = data.get("competence_month") or data[
-                "date"
-            ].date().replace(day=1)
-            return
+            if data.get("competence_month"):
+                return
+            # A statement row is an account movement: its month is its date's.
+            if data.get("statement_id"):
+                data["competence_month"] = data["date"].date().replace(day=1)
+                return
+            # Anything else is typed by someone, who says which month it counts in.
+            raise ValidationError(
+                message="Choose the competence month",
+                error_code="COMPETENCE_MONTH_REQUIRED",
+            )
         cache = invoice_cache if invoice_cache is not None else {}
         invoice_id = data["invoice_id"]
         if invoice_id not in cache:
@@ -706,6 +713,11 @@ class TransactionService:
 
         if not update_data:
             raise HTTPException(status_code=400, detail="No data provided to update")
+        if "competence_month" in update_data and not update_data["competence_month"]:
+            raise ValidationError(
+                message="A transaction always has a competence month",
+                error_code="COMPETENCE_MONTH_REQUIRED",
+            )
 
         self._validate_update_references(update_data, user_id)
 

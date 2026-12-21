@@ -67,6 +67,7 @@ def build_create_payload(**overrides):
         "amount": 55.90,
         "billing_cycle": "monthly",
         "next_due_date": date.today() + timedelta(days=10),
+        "next_competence_month": date.today().replace(day=1),
     }
     payload.update(overrides)
     return SubscriptionCreate(**payload)

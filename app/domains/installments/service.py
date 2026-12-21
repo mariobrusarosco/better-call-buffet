@@ -56,6 +56,8 @@ class InstallmentService:
         if plan_data.credit_card_id:
             self._ensure_credit_card_owned(plan_data.credit_card_id, user_id)
 
+        self._check_category(plan_data.category_id, user_id)
+
         # 2. Create the Plan record
         plan = InstallmentPlan(
             user_id=user_id,
@@ -64,9 +66,11 @@ class InstallmentService:
             total_amount=plan_data.total_amount,
             installment_count=plan_data.installment_count,
             start_date=plan_data.start_date,
+            first_competence_month=plan_data.first_competence_month,
             status=InstallmentPlanStatus.active,
             vendor_id=plan_data.vendor_id,
             credit_card_id=plan_data.credit_card_id,
+            category_id=plan_data.category_id,
         )
 
         created_plan = self.repository.create_plan(plan)
@@ -102,12 +106,16 @@ class InstallmentService:
             # Date rollover logic: Each installment is 1 month after the previous
             # Starting from the purchase month (Installment 1 is usually in the month of purchase)
             due_date = add_months(plan.start_date, i - 1)
+            # Each installment counts a month after the one before it
+            first_month = cast(Optional[date], plan.first_competence_month)
+            competence_month = add_months(first_month, i - 1) if first_month else None
 
             installment = Installment(
                 plan_id=plan.id,
                 number=i,
                 amount=installment_amount,
                 due_date=due_date,
+                competence_month=competence_month,
                 status=InstallmentStatus.pending,
             )
             installments.append(installment)
@@ -166,11 +174,26 @@ class InstallmentService:
         if update_data.get("credit_card_id"):
             self._ensure_credit_card_owned(update_data["credit_card_id"], user_id)
 
+        if update_data.get("category_id"):
+            self._check_category(update_data["category_id"], user_id)
+
         for key, value in update_data.items():
             setattr(plan, key, value)
 
         self.repository.update_plan(plan)
         return self.get_plan(plan_id, user_id)
+
+    def _check_category(self, category_id: UUID, user_id: UUID) -> None:
+        """The user's own expense category: installments are spending."""
+        # Local import: the categories service reaches the budgets domain
+        from app.domains.categories.service import CategoryService
+
+        category = CategoryService(self.db).get_category(category_id, user_id)
+        if category.kind != "expense":
+            raise ValidationError(
+                message="A plan's installments count in an expense category",
+                error_code="PLAN_CATEGORY_EXPENSE_ONLY",
+            )
 
     def _ensure_credit_card_owned(self, credit_card_id: UUID, user_id: UUID) -> None:
         # The lookup returns None (it doesn't raise) for a card that is missing

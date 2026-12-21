@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, cast
 from uuid import UUID
 
 # Import TransactionUpdate for type checking if needed, but we'll use local import for Service
@@ -57,6 +57,7 @@ class SubscriptionService:
             amount=subscription_data.amount,
             billing_cycle=subscription_data.billing_cycle,
             next_due_date=subscription_data.next_due_date,
+            next_competence_month=subscription_data.next_competence_month,
             vendor_id=subscription_data.vendor_id,
             account_id=subscription_data.account_id,
             credit_card_id=subscription_data.credit_card_id,
@@ -104,6 +105,14 @@ class SubscriptionService:
                 )
 
         update_data = subscription_data.model_dump(exclude_unset=True)
+        if "next_competence_month" in update_data:
+            month = update_data["next_competence_month"]
+            if not month:
+                raise ValidationError(
+                    message="A subscription's next charge always has a month",
+                    error_code="COMPETENCE_MONTH_REQUIRED",
+                )
+            update_data["next_competence_month"] = month.replace(day=1)
         # The payment source is one thing: sending either field replaces both,
         # so switching to a credit card clears the account
         if {"account_id", "credit_card_id"} & update_data.keys():
@@ -262,10 +271,21 @@ class SubscriptionService:
 
         # 4. Advance Next Due Date
         if subscription.next_due_date:
+            old_due_date = cast(date, subscription.next_due_date)
             new_due_date = self._calculate_next_due_date(
-                subscription.next_due_date, subscription.billing_cycle
+                old_due_date, subscription.billing_cycle
             )
             subscription.next_due_date = new_due_date
+            # The next charge's month moves as many months as its due date did:
+            # one for monthly, three for quarterly, zero or one for weekly
+            month = cast(Optional[date], subscription.next_competence_month)
+            if month:
+                subscription.next_competence_month = add_months(
+                    month,
+                    (new_due_date.year - old_due_date.year) * 12
+                    + new_due_date.month
+                    - old_due_date.month,
+                )
             self.repository.update(subscription)
 
         return subscription

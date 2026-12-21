@@ -49,6 +49,7 @@ def review_row(api, suggestion, description="row", **overrides):
         "broker_id": str(api.world.broker.id),
         "is_paid": True,
         "date": "2026-11-10T00:00:00",
+        "competence_month": "2026-11-01",
         "amount": 10.0,
         "description": description,
         "movement_type": "expense",

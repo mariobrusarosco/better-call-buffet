@@ -31,7 +31,8 @@ class Transaction(Base):
     amount = Column(DECIMAL(15, 2), nullable=False)
     description = Column(String, nullable=False)
     date = Column(DateTime, nullable=False)
-    competence_month = Column(Date, nullable=True)
+    # The month it counts in (competência). Every transaction has one.
+    competence_month = Column(Date, nullable=False)
     invoice_id = Column(UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=True)
     invoice_row = Column(Integer, nullable=True)
     # The bank statement row it was imported from, like invoice_id/invoice_row

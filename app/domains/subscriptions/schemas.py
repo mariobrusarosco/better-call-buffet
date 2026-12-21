@@ -3,7 +3,7 @@ from enum import Enum
 from typing import List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from app.domains.vendors.schemas import VendorResponse
 
@@ -20,6 +20,9 @@ class SubscriptionBase(BaseModel):
     amount: float
     billing_cycle: BillingCycle
     next_due_date: date
+    # The month the next charge counts in; empty on subscriptions saved before
+    # months were kept
+    next_competence_month: Optional[date] = None
     vendor_id: Optional[UUID] = None
     # Paid from an account or a credit card, not both
     account_id: Optional[UUID] = None
@@ -28,7 +31,13 @@ class SubscriptionBase(BaseModel):
 
 
 class SubscriptionCreate(SubscriptionBase):
-    pass
+    # A new subscription always says which month its next charge counts in
+    next_competence_month: date
+
+    @field_validator("next_competence_month")
+    @classmethod
+    def first_day_of_month(cls, value: date) -> date:
+        return value.replace(day=1)
 
 
 class SubscriptionUpdate(BaseModel):
@@ -36,6 +45,8 @@ class SubscriptionUpdate(BaseModel):
     amount: Optional[float] = None
     billing_cycle: Optional[BillingCycle] = None
     next_due_date: Optional[date] = None
+    # Can be changed, never cleared
+    next_competence_month: Optional[date] = None
     vendor_id: Optional[UUID] = None
     # Sending either one replaces the payment source: the one left out is cleared
     account_id: Optional[UUID] = None

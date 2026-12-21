@@ -1,6 +1,7 @@
 """The seed profiles, run for real inside a transaction that is rolled back."""
 
 from datetime import date
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import func, select
@@ -8,10 +9,13 @@ from sqlalchemy.orm import Session
 
 import app.db.model_registration  # noqa: F401 - register every relationship
 from app.db.connection_and_session import get_engine
+from app.core.utils.date import add_months
 from app.db.seeds import SeedError, seed_profile
 from app.domains.accounts.models import Account
 from app.domains.balance_points.service import BalancePointService
-from app.domains.categories.models import Category
+from app.domains.budgets.service import BudgetService
+from app.domains.categories.models import Category, Person
+from app.domains.credit_cards.models import CreditCard
 from app.domains.installments.models import InstallmentPlan
 from app.domains.subscriptions.models import Subscription
 from app.domains.transactions.models import Transaction
@@ -163,3 +167,64 @@ def test_a_new_user_needs_a_password(db_session):
 def test_unknown_profile(db_session):
     with pytest.raises(SeedError, match="Unknown profile"):
         seed_profile(db_session, "nope")
+
+
+def test_demo_card_purchases_count_in_their_invoices_month(db_session, demo_user):
+    """Platinum closes on the 3rd and is due on the 10th: a purchase on the
+    3rd or later lands on next month's invoice. Gold closes on the 28th and is
+    due on the 5th of the next month."""
+    seed_profile(db_session, "demo", reset=True, today=TODAY)
+    card_rows = db_session.execute(
+        select(CreditCard.name, Transaction.date, Transaction.competence_month)
+        .join(CreditCard, CreditCard.id == Transaction.credit_card_id)
+        .where(Transaction.user_id == demo_user.id)
+    ).all()
+
+    def expected(name, day):
+        month = day.replace(day=1)
+        closing, months_to_due = (3, 0) if name == "Aurora Platinum" else (28, 1)
+        closes = month if day.day < closing else add_months(month, 1)
+        return add_months(closes, months_to_due)
+
+    assert card_rows
+    assert all(
+        competence == expected(name, when.date())
+        for name, when, competence in card_rows
+    )
+    assert any(competence > when.date() for _, when, competence in card_rows)
+
+
+def test_demo_has_people_refunds_and_a_year_of_budgets(db_session, demo_user):
+    seed_profile(db_session, "demo", reset=True, today=TODAY)
+    user_id = demo_user.id
+
+    people = db_session.scalars(
+        select(Person.name).where(Person.user_id == user_id, Person.is_me.is_(False))
+    ).all()
+    assert sorted(people) == ["Mother", "Partner"]
+    refunds = db_session.scalar(
+        select(func.count())
+        .select_from(Transaction)
+        .join(Category, Category.id == Transaction.category_id)
+        .where(
+            Transaction.user_id == user_id,
+            Transaction.movement_type == "income",
+            Category.kind == "expense",
+        )
+    )
+    assert refunds == 2
+
+    # Budgets start in the second seeded month; earlier months have none
+    budgets = BudgetService(db_session)
+    assert budgets.get_month(user_id, "2025-12").status == "before_budgets"
+    with patch(
+        "app.domains.budgets.freezing.current_month", lambda: TODAY.replace(day=1)
+    ):
+        november = budgets.get_month(user_id, "2026-11")
+    assert november.first_month == "2026-01"
+    assert november.status == "open"
+    assert november.total_limit and november.total_limit > 0
+    # Every month behind has limits, so the carry is known
+    assert november.months_without_limits == []
+    assert november.carry is not None
+    assert [m.status for m in november.carry_months] == ["frozen"] * 10

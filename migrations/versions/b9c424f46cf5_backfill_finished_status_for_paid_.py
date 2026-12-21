@@ -1,7 +1,7 @@
 """backfill finished status for paid installment plans
 
 Revision ID: b9c424f46cf5
-Revises: c5e92a7f1d34
+Revises: 47cebd297b07
 Create Date: 2026-12-21 17:09:54.825197
 
 """
@@ -12,7 +12,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "b9c424f46cf5"
-down_revision: Union[str, None] = "c5e92a7f1d34"
+down_revision: Union[str, None] = "47cebd297b07"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

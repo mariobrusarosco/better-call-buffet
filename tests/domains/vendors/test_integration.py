@@ -63,6 +63,7 @@ def world(db_session):
             amount=Decimal("10.00"),
             description="Payment",
             date=datetime.utcnow(),
+            competence_month=date.today().replace(day=1),
             movement_type="expense",
             vendor_id=vendor.id,
         )

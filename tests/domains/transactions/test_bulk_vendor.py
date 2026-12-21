@@ -25,6 +25,7 @@ def row(world, **fields):
         broker_id=world.broker.id,
         is_paid=True,
         date="2026-11-10T00:00:00",
+        competence_month="2026-11-01",
         amount=23.9,
         description="Paypal *Uber",
         movement_type="expense",

@@ -46,6 +46,7 @@ CSV_HEADERS = [
     "transaction_movement_type",
     "transaction_is_paid",
     "transaction_ignored",
+    "transaction_competence_month",
     # Account columns
     "account_name",
     "account_type",
@@ -274,6 +275,13 @@ class CSVHandler:
         parsed["transaction_ignored"] = self._parse_boolean(
             row.get("transaction_ignored", "false")
         )
+
+        # The month the row counts in. Files exported before it existed have
+        # no such column: the row then counts in its date's month.
+        competence = (row.get("transaction_competence_month") or "").strip()
+        parsed["transaction_competence_month"] = (
+            self._parse_date(competence) if competence else parsed["transaction_date"]
+        ).replace(day=1)
 
         # Parse optional fields
         for field in row:

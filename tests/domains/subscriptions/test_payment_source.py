@@ -78,6 +78,7 @@ def world(db_session):
                 "amount": 13.9,
                 "billing_cycle": "monthly",
                 "next_due_date": "2026-11-04",
+                "next_competence_month": "2026-11-01",
                 **source,
             },
         )

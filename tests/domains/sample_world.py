@@ -48,6 +48,7 @@ def make_world(db, email):
             description=fields.pop("description", "Purchase"),
             date=datetime(day.year, day.month, day.day),
             movement_type=movement_type,
+            competence_month=fields.pop("competence_month", day.replace(day=1)),
             **fields,
         )
         db.add(transaction)

@@ -107,7 +107,9 @@ def test_create_plan_rejects_a_credit_card_the_user_does_not_own():
         total_amount=3231.70,
         installment_count=10,
         start_date="2026-09-20",
+        first_competence_month="2026-10-01",
         credit_card_id=uuid4(),
+        category_id=uuid4(),
     )
 
     with pytest.raises(ValidationError) as error:

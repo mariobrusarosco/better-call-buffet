@@ -179,6 +179,7 @@ class DataTransferService:
                 "transaction_movement_type": transaction.movement_type,
                 "transaction_is_paid": transaction.is_paid,
                 "transaction_ignored": transaction.ignored,
+                "transaction_competence_month": transaction.competence_month,
             }
 
             # Add broker name
@@ -602,6 +603,7 @@ class DataTransferService:
                     subscription_id=subscription_id,
                     is_paid=row.get("transaction_is_paid", True),
                     ignored=row.get("transaction_ignored", False),
+                    competence_month=row["transaction_competence_month"],
                 )
 
                 if transaction:

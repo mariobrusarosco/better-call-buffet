@@ -82,6 +82,7 @@ def world(db_session):
                 "broker_id": str(broker.id),
                 "is_paid": is_paid,
                 "date": "2026-08-01T12:00:00",
+                "competence_month": "2026-08-01",
                 "amount": 1800,
                 "description": description,
                 "movement_type": "expense",
