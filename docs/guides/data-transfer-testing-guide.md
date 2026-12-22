@@ -1,7 +1,7 @@
 # Data Transfer Testing Guide
 
 ## Overview
-This guide provides step-by-step instructions for testing the Export and Import functionality of the Better Call Buffet financial data management system.
+This guide provides step-by-step instructions for testing the Export and Import functionality of the Breaking Even financial data management system.
 
 ## Prerequisites
 

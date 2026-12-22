@@ -37,10 +37,10 @@ if settings.SENTRY_DSN and settings.is_production:
         send_default_pii=False,
         attach_stacktrace=True,
         # Set release version if you want to track deployments
-        # release="better-call-buffet@1.0.0",
+        # release="breaking-even@1.0.0",
     )
 
-app = FastAPI(title="Better Call Buffet API")
+app = FastAPI(title="Breaking Even API")
 
 # Setup structured logging
 setup_logging(environment=settings.ENVIRONMENT, log_level="INFO")
@@ -85,7 +85,7 @@ logger = logging.getLogger("uvicorn.error")
 
 @app.get("/")
 async def root():
-    return {"message": "Better Call Buffet API!"}
+    return {"message": "Breaking Even API!"}
 
 
 @app.get("/health")

@@ -1,6 +1,6 @@
 # Database Migration Workflow 🚀
 
-**The Single Source of Truth for Better Call Buffet Migrations.**
+**The Single Source of Truth for Breaking Even Migrations.**
 
 ## 1. The Golden Rule
 

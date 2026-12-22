@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document defines the API design and implementation plan for editing transactions in the Better Call Buffet application.
+This document defines the API design and implementation plan for editing transactions in the Breaking Even application.
 
 **Feature:** Allow users to update their existing transactions
 **Method:** PATCH (partial updates)

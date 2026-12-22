@@ -63,7 +63,7 @@ class EnhancedJSONFormatter(logging.Formatter):
             "function": record.funcName,
             "line": record.lineno,
             "message": record.getMessage(),
-            "service": "better-call-buffet",
+            "service": "breaking-even",
         }
 
         # Add request context if available

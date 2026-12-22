@@ -1,6 +1,6 @@
 # Architectural Decision Records
 
-This directory contains the Architectural Decision Records (ADRs) for the Better Call Buffet project.
+This directory contains the Architectural Decision Records (ADRs) for the Breaking Even project.
 
 ## What is an ADR?
 

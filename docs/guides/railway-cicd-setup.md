@@ -1,6 +1,6 @@
 # Railway CI/CD Setup Guide
 
-This guide covers the complete setup of Railway's CI/CD pipeline with GitHub Actions for the Better Call Buffet project.
+This guide covers the complete setup of Railway's CI/CD pipeline with GitHub Actions for the Breaking Even project.
 
 ## 🎯 Overview
 

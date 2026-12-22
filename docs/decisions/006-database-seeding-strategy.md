@@ -6,7 +6,7 @@ Accepted (June 8, 2025)
 
 ## Context
 
-The Better Call Buffet application requires a consistent and reliable way to populate the database with initial data for both development and production environments. We needed to determine:
+The Breaking Even application requires a consistent and reliable way to populate the database with initial data for both development and production environments. We needed to determine:
 
 1. How to structure the seeding process
 2. What data should be seeded

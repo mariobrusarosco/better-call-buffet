@@ -1,10 +1,10 @@
-# Better Call Buffet
+# Breaking Even
 
 **A modern financial management and analysis platform** built with FastAPI, featuring AI-powered insights, comprehensive transaction tracking, and professional-grade architecture.
 
-## 🎯 **What is Better Call Buffet?**
+## 🎯 **What is Breaking Even?**
 
-Better Call Buffet is a **personal finance platform** that helps you manage your financial life with the sophistication of professional investment tools. Think of it as your personal financial command center with AI assistance.
+Breaking Even is a **personal finance platform** that helps you manage your financial life with the sophistication of professional investment tools. Think of it as your personal financial command center with AI assistance.
 
 ### **Core Capabilities**
 
@@ -247,7 +247,7 @@ docker compose exec web poetry show | grep package-name
 
 ### **🎓 Why Railway?**
 
-Your Better Call Buffet application runs on **Railway's serverless platform** with:
+Your Breaking Even application runs on **Railway's serverless platform** with:
 
 - ✅ **Auto-scaling** (scale to zero when not in use)
 - ✅ **Zero-downtime deployments**
@@ -429,7 +429,7 @@ OLLAMA_BASE_URL=http://localhost:11434
 
 ---
 
-## ⭐ **Why Better Call Buffet?**
+## ⭐ **Why Breaking Even?**
 
 This project demonstrates **production-ready FastAPI development** with:
 

@@ -1,5 +1,5 @@
 [tool.poetry]
-name = "better-call-buffet"
+name = "breaking-even"
 version = "1.0.0"
 description = "A modern web application for financial management and analysis"
 authors = ["Mario Brusarosco <mario.brusarosco@gmail.com>"]

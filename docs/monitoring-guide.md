@@ -1,4 +1,4 @@
-# 📊 Better Call Buffet - Production Monitoring Guide
+# 📊 Breaking Even - Production Monitoring Guide
 
 Complete guide for monitoring your production API and debugging issues.
 
@@ -143,8 +143,8 @@ WEBHOOK_URL="https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK"
 ### Email Alerts via Fly.io
 ```bash
 # Set up email notifications (requires Fly.io paid plan)
-fly apps create better-call-buffet-alerts
-fly deploy --app better-call-buffet-alerts
+fly apps create breaking-even-alerts
+fly deploy --app breaking-even-alerts
 ```
 
 ## 📊 Performance Monitoring
@@ -188,9 +188,9 @@ railway service
 Create this alias in your `~/.bashrc` or `~/.zshrc`:
 
 ```bash
-alias bcb-health='curl -s https://your-app.railway.app/health && echo " ✅ API is healthy"'
-alias bcb-logs='railway logs'
-alias bcb-status='railway status'
+alias be-health='curl -s https://your-app.railway.app/health && echo " ✅ API is healthy"'
+alias be-logs='railway logs'
+alias be-status='railway status'
 ```
 
 ## 🎯 Summary
