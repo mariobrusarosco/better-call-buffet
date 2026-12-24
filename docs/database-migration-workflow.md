@@ -56,13 +56,12 @@ docker compose exec web alembic upgrade head
 
 ---
 
-## 3. Deployment & Production
+## 3. CI & Deployment
 
-Our CI/CD pipeline (Railway) handles production migrations automatically.
+The app has no hosted deployment for now.
 
-1.  **Push to Main**: Triggers deployment.
-2.  **Validation**: GitHub Actions runs `alembic check` to ensure models match migrations.
-3.  **Deploy**: Railway runs `alembic upgrade head` *before* starting the new app version.
+1.  **Validation**: On pushes and pull requests to `main`, GitHub Actions runs `alembic upgrade head` on an empty database, then `alembic check` to compare models with migrations (a mismatch only prints a warning).
+2.  **Running the image**: The Dockerfile's default command runs `alembic upgrade head` *before* starting the app. Docker Compose overrides it, so locally you apply migrations yourself.
 
 ---
 

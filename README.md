@@ -107,7 +107,6 @@ This project follows **clean architecture** with distinct business domains:
 
 #### **Production Infrastructure**
 
-- **Railway** - Serverless deployment platform
 - **Docker** - Containerization for consistency
 - **GitHub Actions** - CI/CD pipeline
 - **Sentry** - Error tracking and performance monitoring
@@ -240,47 +239,6 @@ docker compose exec web poetry show | grep package-name
 - ✅ **Reproducible builds** - Lock file ensures exact versions
 - ✅ **Local = Docker = Production** - Identical environments everywhere
 - ✅ **Better dependency resolution** - Poetry handles conflicts automatically
-
----
-
-## 🚀 **Production Deployment - Railway Serverless**
-
-### **🎓 Why Railway?**
-
-Your Breaking Even application runs on **Railway's serverless platform** with:
-
-- ✅ **Auto-scaling** (scale to zero when not in use)
-- ✅ **Zero-downtime deployments**
-- ✅ **Built-in load balancing**
-- ✅ **Cost optimization** (~$0-5/month)
-- ✅ **GitHub integration**
-
-### **🔄 Deployment Process**
-
-```mermaid
-sequenceDiagram
-    participant Dev as 👨‍💻 Developer
-    participant GH as 📂 GitHub
-    participant GA as ⚡ GitHub Actions
-    participant Railway as 🚂 Railway
-    participant DB as 🗄️ Database
-
-    Dev->>GH: git push origin main
-    GH->>GA: Trigger CI/CD
-    GA->>GA: Run tests & quality checks
-    GA->>Railway: Deploy if tests pass
-    Railway->>DB: Run migrations
-    Railway->>Railway: Health checks
-    Railway->>Dev: ✅ Deployment complete
-```
-
-**Timeline:** ~2-3 minutes from push to live 🚀
-
-### **🔗 Production URLs**
-
-- **App:** https://your-app.railway.app
-- **API Docs:** https://your-app.railway.app/docs
-- **Health:** https://your-app.railway.app/health
 
 ---
 
@@ -423,7 +381,6 @@ OLLAMA_BASE_URL=http://localhost:11434
 
 ## 📚 **Documentation**
 
-- **[Railway Deployment Guide](RAILWAY_DEPLOYMENT_GUIDE.md)** - Complete production deployment guide
 - **[API Documentation](http://localhost:8000/docs)** - Interactive Swagger docs
 - **[CLAUDE.md](CLAUDE.md)** - AI assistant development instructions
 
@@ -434,7 +391,7 @@ OLLAMA_BASE_URL=http://localhost:11434
 This project demonstrates **production-ready FastAPI development** with:
 
 - **Clean Architecture** - Domain-driven design with clear separation of concerns
-- **Modern DevOps** - Docker, CI/CD, serverless deployment
+- **Modern DevOps** - Docker, CI/CD
 - **AI Integration** - Cutting-edge financial analysis capabilities
 - **Developer Experience** - One-command setup, hot reload, comprehensive tooling
 - **Industry Standards** - Following best practices for scalable web applications

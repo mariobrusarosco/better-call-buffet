@@ -130,7 +130,6 @@ async def parse_pdf_statement_endpoint(
     Benefits:
     - ✅ No serverless timeout constraints (can run as long as needed)
     - ✅ Direct database access (no API round-trips) 
-    - ✅ More CPU/memory available on Railway
     - ✅ Consistent error handling with backend architecture
     - ✅ Better logging and monitoring
     

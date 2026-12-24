@@ -4,7 +4,7 @@ Guidance for coding agents working in this repository.
 
 ## Stack
 
-FastAPI (Python 3.11+), PostgreSQL + SQLAlchemy, Alembic migrations, Poetry, pytest. Runs locally in Docker Compose; deployed to Railway with Hypercorn. Monitoring: Sentry + structlog.
+FastAPI (Python 3.11+), PostgreSQL + SQLAlchemy, Alembic migrations, Poetry, pytest. Runs locally in Docker Compose; no hosted deployment for now. The Dockerfile's default command serves with Hypercorn. Monitoring: Sentry + structlog.
 
 ## Commands
 
@@ -54,7 +54,7 @@ Errors: raise `AppException` subclasses; handlers in `app/core/error_handlers.py
 2. Generate a migration with `--autogenerate`, then review the file in `migrations/versions/` before applying it.
 3. Apply locally with `alembic upgrade head`.
 
-On push to `main`, GitHub Actions (`.github/workflows/deploy.yml`) validates migrations and Railway applies them on deploy.
+On pushes and pull requests to `main`, GitHub Actions (`.github/workflows/deploy.yml`) validates migrations and runs the tests. It does not deploy.
 
 ## Docs
 

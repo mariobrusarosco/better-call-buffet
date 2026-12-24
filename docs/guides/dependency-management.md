@@ -227,7 +227,6 @@ If dependency upgrade breaks production:
 ```bash
 git revert HEAD
 git push origin main
-# Railway auto-deploys fixed version
 ```
 
 ### Option 2: Pin to Previous Version
@@ -239,12 +238,6 @@ docker compose exec web poetry lock
 docker compose exec web poetry install
 git commit -am "fix: rollback fastapi to 0.124.0"
 git push
-```
-
-### Option 3: Railway Rollback
-```bash
-# Via Railway dashboard
-# Deployments → Select previous working deployment → Redeploy
 ```
 
 ---

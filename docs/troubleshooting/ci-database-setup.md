@@ -169,7 +169,6 @@ Watch for these patterns in CI logs:
 
 ## Related Documentation
 
-- [Railway CI/CD Setup Guide](../guides/railway-cicd-setup.md)
 - [Database Migration Best Practices](../guides/database-migrations.md)
 - [GitHub Actions Configuration](../../.github/workflows/deploy.yml)
 

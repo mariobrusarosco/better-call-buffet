@@ -92,7 +92,7 @@ jobs:
 
       - name: CI Complete
         run: |
-          echo "✅ CI Pipeline Complete - Ready for Railway deployment"
+          echo "✅ CI Pipeline Complete"
           echo "📊 Pipeline Summary:"
           echo "- Security scanning: PASSED"
           echo "- Migration validation: PASSED" 
