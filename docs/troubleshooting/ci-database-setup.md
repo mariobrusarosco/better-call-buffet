@@ -22,7 +22,7 @@ psycopg2.OperationalError: connection to server at "localhost" (::1), port 5432 
 ```yaml
 services:
   postgres:
-    image: postgres:15
+    image: pgvector/pgvector:pg15
     env:
       POSTGRES_PASSWORD: postgres
       POSTGRES_USER: postgres
@@ -37,7 +37,7 @@ services:
 ```
 
 **Key Points**:
-- Uses PostgreSQL 15 (stable, well-tested)
+- Uses PostgreSQL 15 with pgvector, the same image as `docker-compose.yml` (a migration needs the `vector` extension)
 - Proper health check with username specification
 - Increased retries (10) to handle startup delays
 - Exposed port 5432 for application access
