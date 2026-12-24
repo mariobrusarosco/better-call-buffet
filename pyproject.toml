@@ -24,7 +24,7 @@ psycopg2-binary = "2.9.9"  # PostgreSQL adapter - exact pin
 # Configuration & Validation (CRITICAL - breaking changes in minor versions)
 pydantic = {extras = ["email"], version = "2.9.2"}  # Exact pin - v2.x has breaking changes between minors
 pydantic-settings = "2.2.1"  # Exact pin - must match pydantic version
-python-dotenv = "1.0.1"  # .env file loading
+python-dotenv = "1.2.2"  # .env file loading
 
 # Authentication (CRITICAL - never auto-update)
 passlib = {extras = ["bcrypt"], version = "^1.7.4", python = "^3.11"}  # Password hashing - exact pin
